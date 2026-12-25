@@ -1,0 +1,23 @@
+/* Partner B: سفرة عدن التجريبي (Sufrah Aden Demo) — Deep Burgundy & Saffron */
+.brand-partner-b {
+  --p-canvas: #fdfaf6;
+  --p-surface: #ffffff;
+  --p-surface-subtle: #f9efe7;
+  --p-border: #ead5c5;
+  --p-header-bg: #581228;
+  --p-header-text: #ffffff;
+  --p-header-muted: #fbcfe8;
+  --p-primary: #9f1239;
+  --p-primary-hover: #881337;
+  --p-primary-soft: #ffe4e6;
+  --p-primary-ink: #881337;
+  --p-promo-bg: #fffbeb;
+  --p-promo-border: #fcd34d;
+  --p-promo-badge: #b45309;
+  --p-promo-text: #92400e;
+  --p-text-primary: #29141b;
+  --p-text-secondary: #5c4049;
+  --p-disclaimer-bg: #fef3c7;
+  --p-disclaimer-border: #f59e0b;
+  --p-disclaimer-text: #78350f;
+}

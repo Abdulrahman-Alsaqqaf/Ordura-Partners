@@ -1,0 +1,606 @@
+import {
+  PARTNER_BRANDS,
+  resolve_partner_api_base_url,
+  type PartnerBrandConfig,
+  type PartnerBrandKey,
+} from "../../shared/brands";
+import {
+  PARTNER_A_STATUS_BY_CANONICAL,
+  PARTNER_B_STATUS_BY_CANONICAL,
+  type CanonicalOrderStatus,
+  type CartSelection,
+  type CatalogSyncPayload,
+  type InboundSyncAuditEntry,
+  type PartnerCatalogItem,
+  type PartnerOrderRecord,
+  type PartnerPromotion,
+  type PartnerRestaurant,
+  type PromotionSyncPayload,
+  type WebhookDeliveryLogEntry,
+} from "../../shared/models";
+import { compute_cart_totals } from "../../shared/pricing";
+import {
+  create_seed_catalog,
+  create_seed_promotions,
+  create_seed_restaurants,
+} from "../../shared/seed_catalog";
+
+/**
+ * Browser-safe Partner Apps API client.
+ *
+ * Security boundary:
+ * - NEVER imports Node modules (`node:crypto`, `Buffer`) or webhook signing secrets.
+ * - In `"bff"` mode, calls `/api/sim/:brand/*` on the Partner Simulator BFF, which performs
+ *   server-side `ORDURA-DEV-AUTH-v1` HMAC signing and delivers webhooks to ORDURA.
+ * - In `"local"` mode, runs a deterministic browser-only simulation for standalone previews
+ *   and automated UI tests.
+ */
+
+export type PartnerClientMode = "bff" | "local";
+
+export interface ClientCreateOrderInput {
+  readonly tenantId: string;
+  readonly branchId: string;
+  readonly clientRequestId: string;
+  readonly selections: readonly CartSelection[];
+  readonly omitPartnerBNoticeId?: boolean;
+}
+
+export interface PartnerBootstrapPayload {
+  readonly brand: PartnerBrandConfig;
+  readonly restaurants: readonly PartnerRestaurant[];
+  readonly catalogs: Readonly<Record<string, readonly PartnerCatalogItem[]>>;
+  readonly promotions: Readonly<Record<string, readonly PartnerPromotion[]>>;
+  readonly orders: readonly PartnerOrderRecord[];
+  readonly syncAuditLog: readonly InboundSyncAuditEntry[];
+}
+
+export interface PartnerApiClient {
+  readonly mode: PartnerClientMode;
+  bootstrap(brand: PartnerBrandKey): Promise<PartnerBootstrapPayload>;
+  create_order(
+    brand: PartnerBrandKey,
+    input: ClientCreateOrderInput,
+  ): Promise<{ readonly order: PartnerOrderRecord; readonly isDuplicateClientRequest: boolean }>;
+  update_order_status(
+    brand: PartnerBrandKey,
+    orderRef: string,
+    status: CanonicalOrderStatus,
+    options?: { readonly cancelReason?: string; readonly omitPartnerBNoticeId?: boolean },
+  ): Promise<PartnerOrderRecord>;
+  replay_or_retry_delivery(
+    brand: PartnerBrandKey,
+    orderRef: string,
+    deliveryId: string,
+    isDuplicateReplay: boolean,
+  ): Promise<PartnerOrderRecord>;
+  push_catalog_sync(
+    brand: PartnerBrandKey,
+    payload: CatalogSyncPayload,
+  ): Promise<{ readonly outcome: InboundSyncAuditEntry["outcome"]; readonly appliedCount: number }>;
+  push_promotion_sync(
+    brand: PartnerBrandKey,
+    payload: PromotionSyncPayload,
+  ): Promise<{ readonly outcome: InboundSyncAuditEntry["outcome"] }>;
+}
+
+function map_status_browser(brand: PartnerBrandKey, status: CanonicalOrderStatus): string {
+  return brand === "partner_a"
+    ? PARTNER_A_STATUS_BY_CANONICAL[status]
+    : PARTNER_B_STATUS_BY_CANONICAL[status];
+}
+
+interface LocalBrandState {
+  readonly restaurants: PartnerRestaurant[];
+  readonly catalogByTenant: Record<string, PartnerCatalogItem[]>;
+  readonly promotionsByTenant: Record<string, PartnerPromotion[]>;
+  readonly ordersByRef: Map<string, PartnerOrderRecord>;
+  readonly orderRefByClientRequestId: Map<string, string>;
+  readonly appliedSyncKeys: Set<string>;
+  readonly entitySyncVersions: Map<string, number>;
+  readonly syncAuditLog: InboundSyncAuditEntry[];
+  orderSeq: number;
+}
+
+export class LocalBrowserPartnerApiClient implements PartnerApiClient {
+  readonly mode: PartnerClientMode = "local";
+  private readonly states: Record<PartnerBrandKey, LocalBrandState>;
+  private readonly nowFn: () => Date;
+
+  constructor(options?: { readonly nowFn?: () => Date }) {
+    this.nowFn = options?.nowFn ?? (() => new Date());
+    this.states = {
+      partner_a: this.init_state("partner_a"),
+      partner_b: this.init_state("partner_b"),
+    };
+  }
+
+  private init_state(brand: PartnerBrandKey): LocalBrandState {
+    return {
+      restaurants: create_seed_restaurants(brand),
+      catalogByTenant: create_seed_catalog(brand),
+      promotionsByTenant: create_seed_promotions(),
+      ordersByRef: new Map(),
+      orderRefByClientRequestId: new Map(),
+      appliedSyncKeys: new Set(),
+      entitySyncVersions: new Map(),
+      syncAuditLog: [],
+      orderSeq: 1000,
+    };
+  }
+
+  async bootstrap(brand: PartnerBrandKey): Promise<PartnerBootstrapPayload> {
+    const state = this.states[brand];
+    const catalogs: Record<string, readonly PartnerCatalogItem[]> = {};
+    const promotions: Record<string, readonly PartnerPromotion[]> = {};
+    for (const r of state.restaurants) {
+      catalogs[r.tenantId] = [...(state.catalogByTenant[r.tenantId] ?? [])];
+      promotions[r.tenantId] = [...(state.promotionsByTenant[r.tenantId] ?? [])];
+    }
+    const orders = [...state.ordersByRef.values()].sort((a, b) =>
+      b.placedAtIso.localeCompare(a.placedAtIso),
+    );
+    return {
+      brand: PARTNER_BRANDS[brand],
+      restaurants: state.restaurants,
+      catalogs,
+      promotions,
+      orders,
+      syncAuditLog: [...state.syncAuditLog],
+    };
+  }
+
+  async create_order(
+    brand: PartnerBrandKey,
+    input: ClientCreateOrderInput,
+  ): Promise<{ readonly order: PartnerOrderRecord; readonly isDuplicateClientRequest: boolean }> {
+    const state = this.states[brand];
+    const existingRef = state.orderRefByClientRequestId.get(input.clientRequestId);
+    if (existingRef) {
+      const existing = state.ordersByRef.get(existingRef);
+      if (existing) {
+        return { order: existing, isDuplicateClientRequest: true };
+      }
+    }
+
+    const restaurant = state.restaurants.find((r) => r.tenantId === input.tenantId);
+    if (!restaurant) {
+      throw new Error("المطعم غير موجود في دليل هذا الشريك.");
+    }
+    const branch = restaurant.branches.find((b) => b.branchId === input.branchId);
+    if (!branch || !branch.isActive) {
+      throw new Error("الفرع المختار غير نشط حالياً.");
+    }
+
+    const nowDate = this.nowFn();
+    const nowIso = nowDate.toISOString();
+    const catalog = state.catalogByTenant[input.tenantId] ?? [];
+    const promotions = state.promotionsByTenant[input.tenantId] ?? [];
+    const totals = compute_cart_totals({
+      selections: input.selections,
+      catalog,
+      promotions,
+      branchId: branch.branchId,
+      deliveryFeeMinor: restaurant.deliveryFeeMinor,
+      nowMs: nowDate.getTime(),
+    });
+
+    state.orderSeq += 1;
+    const prefix = brand === "partner_a" ? "WSL" : "SFR";
+    const orderRef = `${prefix}-2026-${state.orderSeq}`;
+    const sourceStatusRaw = map_status_browser(brand, "NEW");
+    const deliveryId = `dlv-${brand}-${orderRef}-v1`;
+
+    const delivery: WebhookDeliveryLogEntry = {
+      deliveryId,
+      eventKind: "ORDER_UPSERT",
+      canonicalStatus: "NEW",
+      sourceStatusRaw,
+      attempts: 1,
+      state: "SIMULATED_LOCAL",
+      httpStatus: 202,
+      orduraRawEventId: `sim-${deliveryId}`,
+      orduraDerivedState: "SETTLED",
+      lastError: null,
+      isDuplicateReplay: false,
+      updatedAtIso: nowIso,
+    };
+
+    const order: PartnerOrderRecord = {
+      orderRef,
+      brand,
+      tenantId: restaurant.tenantId,
+      restaurantNameAr: restaurant.nameAr,
+      branchId: branch.branchId,
+      branchNameAr: branch.branchNameAr,
+      externalStoreId: branch.externalStoreId,
+      clientRequestId: input.clientRequestId,
+      revisionSeq: 1,
+      status: "NEW",
+      sourceStatusRaw,
+      currency: "YER",
+      subtotalMinor: totals.subtotalMinor,
+      discountMinor: totals.discountMinor,
+      deliveryFeeMinor: totals.deliveryFeeMinor,
+      totalMinor: totals.totalMinor,
+      lines: totals.lines,
+      placedAtIso: nowIso,
+      updatedAtIso: nowIso,
+      statusTimeline: [{ status: "NEW", sourceStatusRaw, atIso: nowIso }],
+      deliveries: [delivery],
+    };
+
+    state.ordersByRef.set(orderRef, order);
+    state.orderRefByClientRequestId.set(input.clientRequestId, orderRef);
+    return { order, isDuplicateClientRequest: false };
+  }
+
+  async update_order_status(
+    brand: PartnerBrandKey,
+    orderRef: string,
+    status: CanonicalOrderStatus,
+  ): Promise<PartnerOrderRecord> {
+    const state = this.states[brand];
+    const current = state.ordersByRef.get(orderRef);
+    if (!current) {
+      throw new Error(`الطلب غير موجود: ${orderRef}`);
+    }
+
+    const nowIso = this.nowFn().toISOString();
+    const sourceStatusRaw = map_status_browser(brand, status);
+    const nextRevision = current.revisionSeq + 1;
+    const deliveryId = `dlv-${brand}-${orderRef}-r${nextRevision}-${status.toLowerCase()}`;
+
+    const delivery: WebhookDeliveryLogEntry = {
+      deliveryId,
+      eventKind: "STATUS_CHANGE",
+      canonicalStatus: status,
+      sourceStatusRaw,
+      attempts: 1,
+      state: "SIMULATED_LOCAL",
+      httpStatus: 202,
+      orduraRawEventId: `sim-${deliveryId}`,
+      orduraDerivedState: "SETTLED",
+      lastError: null,
+      isDuplicateReplay: false,
+      updatedAtIso: nowIso,
+    };
+
+    const updated: PartnerOrderRecord = {
+      ...current,
+      revisionSeq: nextRevision,
+      status,
+      sourceStatusRaw,
+      updatedAtIso: nowIso,
+      statusTimeline: [...current.statusTimeline, { status, sourceStatusRaw, atIso: nowIso }],
+      deliveries: [...current.deliveries, delivery],
+    };
+    state.ordersByRef.set(orderRef, updated);
+    return updated;
+  }
+
+  async replay_or_retry_delivery(
+    brand: PartnerBrandKey,
+    orderRef: string,
+    deliveryId: string,
+    isDuplicateReplay: boolean,
+  ): Promise<PartnerOrderRecord> {
+    const state = this.states[brand];
+    const current = state.ordersByRef.get(orderRef);
+    if (!current) {
+      throw new Error(`الطلب غير موجود: ${orderRef}`);
+    }
+    const baseDelivery = current.deliveries.find((d) => d.deliveryId === deliveryId);
+    if (!baseDelivery) {
+      throw new Error(`معرّف الإرسال غير موجود: ${deliveryId}`);
+    }
+
+    const nowIso = this.nowFn().toISOString();
+    const replayed: WebhookDeliveryLogEntry = {
+      ...baseDelivery,
+      attempts: baseDelivery.attempts + 1,
+      state: "SIMULATED_LOCAL",
+      httpStatus: 202,
+      isDuplicateReplay,
+      orduraDerivedState: isDuplicateReplay ? "DUPLICATE_NOOP" : "SETTLED",
+      updatedAtIso: nowIso,
+    };
+
+    const updated: PartnerOrderRecord = {
+      ...current,
+      deliveries: [...current.deliveries, replayed],
+    };
+    state.ordersByRef.set(orderRef, updated);
+    return updated;
+  }
+
+  async push_catalog_sync(
+    brand: PartnerBrandKey,
+    payload: CatalogSyncPayload,
+  ): Promise<{ readonly outcome: InboundSyncAuditEntry["outcome"]; readonly appliedCount: number }> {
+    const state = this.states[brand];
+    const nowIso = this.nowFn().toISOString();
+
+    if (state.appliedSyncKeys.has(payload.idempotencyKey)) {
+      state.syncAuditLog.unshift({
+        idempotencyKey: payload.idempotencyKey,
+        receivedAtIso: nowIso,
+        brand,
+        entityType: "CATALOG_ITEM",
+        entityId: payload.tenantId,
+        syncVersion: payload.syncVersion,
+        outcome: "DUPLICATE_IGNORED",
+        summaryAr: `تجاهل مزامنة كتالوج مكررة (${payload.idempotencyKey})`,
+      });
+      return { outcome: "DUPLICATE_IGNORED", appliedCount: 0 };
+    }
+
+    const list = [...(state.catalogByTenant[payload.tenantId] ?? [])];
+    let appliedCount = 0;
+
+    for (const item of payload.items) {
+      const entityKey = `item:${payload.tenantId}:${item.canonicalMenuItemId}`;
+      const prevVersion = state.entitySyncVersions.get(entityKey) ?? 0;
+      const incomingVersion = Math.max(item.syncVersion, payload.syncVersion);
+      if (incomingVersion < prevVersion) {
+        state.syncAuditLog.unshift({
+          idempotencyKey: payload.idempotencyKey,
+          receivedAtIso: nowIso,
+          brand,
+          entityType: "CATALOG_ITEM",
+          entityId: item.canonicalMenuItemId,
+          syncVersion: incomingVersion,
+          outcome: "STALE_VERSION_IGNORED",
+          summaryAr: `تجاهل نسخة قديمة (${incomingVersion} < ${prevVersion}) للصنف ${item.nameAr}`,
+        });
+        continue;
+      }
+
+      const idx = list.findIndex((x) => x.canonicalMenuItemId === item.canonicalMenuItemId);
+      const updated = { ...item, syncVersion: incomingVersion };
+      if (idx >= 0) {
+        list[idx] = updated;
+      } else {
+        list.push(updated);
+      }
+      state.entitySyncVersions.set(entityKey, incomingVersion);
+      appliedCount += 1;
+    }
+
+    state.catalogByTenant[payload.tenantId] = list;
+    state.appliedSyncKeys.add(payload.idempotencyKey);
+
+    const outcome: InboundSyncAuditEntry["outcome"] =
+      appliedCount > 0 ? "APPLIED" : "STALE_VERSION_IGNORED";
+    state.syncAuditLog.unshift({
+      idempotencyKey: payload.idempotencyKey,
+      receivedAtIso: nowIso,
+      brand,
+      entityType: "CATALOG_ITEM",
+      entityId: payload.tenantId,
+      syncVersion: payload.syncVersion,
+      outcome,
+      summaryAr:
+        appliedCount > 0
+          ? `تم تحديث ${appliedCount} صنف في ${PARTNER_BRANDS[brand].nameAr} (نسخة ${payload.syncVersion})`
+          : "تم تجاهل التحديث بسبب نسخة أقدم",
+    });
+
+    return { outcome, appliedCount };
+  }
+
+  async push_promotion_sync(
+    brand: PartnerBrandKey,
+    payload: PromotionSyncPayload,
+  ): Promise<{ readonly outcome: InboundSyncAuditEntry["outcome"] }> {
+    const state = this.states[brand];
+    const nowIso = this.nowFn().toISOString();
+
+    if (state.appliedSyncKeys.has(payload.idempotencyKey)) {
+      state.syncAuditLog.unshift({
+        idempotencyKey: payload.idempotencyKey,
+        receivedAtIso: nowIso,
+        brand,
+        entityType: payload.action === "EXPIRE" ? "PROMOTION_EXPIRE" : "PROMOTION",
+        entityId: payload.promotion.promotionId,
+        syncVersion: payload.syncVersion,
+        outcome: "DUPLICATE_IGNORED",
+        summaryAr: `تجاهل مزامنة عرض مكررة (${payload.promotion.nameAr})`,
+      });
+      return { outcome: "DUPLICATE_IGNORED" };
+    }
+
+    const entityKey = `promo:${payload.tenantId}:${payload.promotion.promotionId}`;
+    const prevVersion = state.entitySyncVersions.get(entityKey) ?? 0;
+    const incomingVersion = Math.max(payload.promotion.syncVersion, payload.syncVersion);
+    if (incomingVersion < prevVersion) {
+      state.syncAuditLog.unshift({
+        idempotencyKey: payload.idempotencyKey,
+        receivedAtIso: nowIso,
+        brand,
+        entityType: payload.action === "EXPIRE" ? "PROMOTION_EXPIRE" : "PROMOTION",
+        entityId: payload.promotion.promotionId,
+        syncVersion: incomingVersion,
+        outcome: "STALE_VERSION_IGNORED",
+        summaryAr: `تجاهل نسخة عرض قديمة (${incomingVersion} < ${prevVersion})`,
+      });
+      return { outcome: "STALE_VERSION_IGNORED" };
+    }
+
+    const list = [...(state.promotionsByTenant[payload.tenantId] ?? [])];
+    const nextPromo: PartnerPromotion = {
+      ...payload.promotion,
+      isActive: payload.action === "EXPIRE" ? false : payload.promotion.isActive,
+      syncVersion: incomingVersion,
+    };
+    const idx = list.findIndex((p) => p.promotionId === nextPromo.promotionId);
+    if (idx >= 0) {
+      list[idx] = nextPromo;
+    } else {
+      list.push(nextPromo);
+    }
+
+    state.promotionsByTenant[payload.tenantId] = list;
+    state.entitySyncVersions.set(entityKey, incomingVersion);
+    state.appliedSyncKeys.add(payload.idempotencyKey);
+
+    state.syncAuditLog.unshift({
+      idempotencyKey: payload.idempotencyKey,
+      receivedAtIso: nowIso,
+      brand,
+      entityType: payload.action === "EXPIRE" ? "PROMOTION_EXPIRE" : "PROMOTION",
+      entityId: nextPromo.promotionId,
+      syncVersion: incomingVersion,
+      outcome: "APPLIED",
+      summaryAr:
+        payload.action === "EXPIRE"
+          ? `انتهى العرض «${nextPromo.nameAr}» في ${PARTNER_BRANDS[brand].nameAr} وعادت الأسعار الطبيعية`
+          : `تم تفعيل العرض «${nextPromo.nameAr}» (${nextPromo.badgeAr}) في ${PARTNER_BRANDS[brand].nameAr}`,
+    });
+
+    return { outcome: "APPLIED" };
+  }
+}
+
+export class BffHttpPartnerApiClient implements PartnerApiClient {
+  readonly mode: PartnerClientMode = "bff";
+  private readonly baseUrlByBrand: Readonly<Record<PartnerBrandKey, string>>;
+  private readonly syncToken?: string;
+
+  constructor(options?: {
+    readonly basePath?: string;
+    readonly baseUrlByBrand?: Partial<Record<PartnerBrandKey, string>>;
+    readonly syncToken?: string;
+  }) {
+    const fallbackBase = (options?.basePath ?? "/api/sim").replace(/\/+$/, "");
+    this.baseUrlByBrand = {
+      partner_a: (options?.baseUrlByBrand?.partner_a ?? fallbackBase).replace(/\/+$/, ""),
+      partner_b: (options?.baseUrlByBrand?.partner_b ?? fallbackBase).replace(/\/+$/, ""),
+    };
+    this.syncToken = options?.syncToken;
+  }
+
+  private async request_json<T>(
+    brand: PartnerBrandKey,
+    path: string,
+    init?: RequestInit,
+  ): Promise<T> {
+    const res = await fetch(`${this.baseUrlByBrand[brand]}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      throw new Error(typeof body.error === "string" ? body.error : `HTTP_${res.status}`);
+    }
+    return body as T;
+  }
+
+  bootstrap(brand: PartnerBrandKey): Promise<PartnerBootstrapPayload> {
+    return this.request_json<PartnerBootstrapPayload>(brand, `/${brand}/bootstrap`);
+  }
+
+  create_order(brand: PartnerBrandKey, input: ClientCreateOrderInput) {
+    return this.request_json<{
+      readonly order: PartnerOrderRecord;
+      readonly isDuplicateClientRequest: boolean;
+    }>(brand, `/${brand}/orders`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async update_order_status(
+    brand: PartnerBrandKey,
+    orderRef: string,
+    status: CanonicalOrderStatus,
+    options?: { readonly cancelReason?: string; readonly omitPartnerBNoticeId?: boolean },
+  ): Promise<PartnerOrderRecord> {
+    const res = await this.request_json<{ readonly order: PartnerOrderRecord }>(
+      brand,
+      `/${brand}/orders/${encodeURIComponent(orderRef)}/status`,
+      {
+        method: "POST",
+        body: JSON.stringify({ status, ...options }),
+      },
+    );
+    return res.order;
+  }
+
+  async replay_or_retry_delivery(
+    brand: PartnerBrandKey,
+    orderRef: string,
+    deliveryId: string,
+    isDuplicateReplay: boolean,
+  ): Promise<PartnerOrderRecord> {
+    const action = isDuplicateReplay ? "duplicate" : "retry";
+    const res = await this.request_json<{ readonly order: PartnerOrderRecord }>(
+      brand,
+      `/${brand}/orders/${encodeURIComponent(orderRef)}/${action}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ deliveryId }),
+      },
+    );
+    return res.order;
+  }
+
+  push_catalog_sync(brand: PartnerBrandKey, payload: CatalogSyncPayload) {
+    return this.request_json<{
+      readonly outcome: InboundSyncAuditEntry["outcome"];
+      readonly appliedCount: number;
+    }>(brand, `/${brand}/sync/catalog`, {
+      method: "POST",
+      headers: this.syncToken ? { "X-Partner-Sync-Token": this.syncToken } : undefined,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  push_promotion_sync(brand: PartnerBrandKey, payload: PromotionSyncPayload) {
+    return this.request_json<{ readonly outcome: InboundSyncAuditEntry["outcome"] }>(
+      brand,
+      `/${brand}/sync/promotions`,
+      {
+        method: "POST",
+        headers: this.syncToken ? { "X-Partner-Sync-Token": this.syncToken } : undefined,
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+}
+
+export async function resolve_partner_api_client(): Promise<PartnerApiClient> {
+  const configuredMode = (import.meta.env.VITE_PARTNER_DATA_MODE as string | undefined)?.trim();
+  const envMap: Record<string, string | undefined> = {
+    VITE_PARTNER_A_API_URL: import.meta.env.VITE_PARTNER_A_API_URL as string | undefined,
+    VITE_PARTNER_B_API_URL: import.meta.env.VITE_PARTNER_B_API_URL as string | undefined,
+    VITE_PARTNER_BFF_BASE_URL: import.meta.env.VITE_PARTNER_BFF_BASE_URL as string | undefined,
+  };
+  const baseUrlByBrand: Record<PartnerBrandKey, string> = {
+    partner_a: resolve_partner_api_base_url("partner_a", envMap),
+    partner_b: resolve_partner_api_base_url("partner_b", envMap),
+  };
+  const healthProbeBase = baseUrlByBrand.partner_a;
+  const syncToken = (import.meta.env.VITE_PARTNER_SIM_SYNC_TOKEN as string | undefined)?.trim();
+
+  if (configuredMode === "local") {
+    return new LocalBrowserPartnerApiClient();
+  }
+  if (configuredMode === "bff") {
+    return new BffHttpPartnerApiClient({ baseUrlByBrand, syncToken });
+  }
+
+  // Default "auto": use live Partner Simulator BFF when reachable, else local browser simulator
+  try {
+    const res = await fetch(`${healthProbeBase}/health`);
+    if (res.ok) {
+      return new BffHttpPartnerApiClient({ baseUrlByBrand, syncToken });
+    }
+  } catch {
+    // BFF not running locally; fall back cleanly to browser simulation
+  }
+  return new LocalBrowserPartnerApiClient();
+}

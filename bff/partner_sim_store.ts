@@ -1,0 +1,795 @@
+import { randomUUID } from "node:crypto";
+import { PARTNER_BRANDS, type PartnerBrandKey } from "../shared/brands";
+import type {
+  CanonicalOrderStatus,
+  CartSelection,
+  CatalogSyncPayload,
+  InboundSyncAuditEntry,
+  PartnerCatalogItem,
+  PartnerOrderRecord,
+  PartnerPromotion,
+  PartnerRestaurant,
+  PromotionSyncPayload,
+  WebhookDeliveryLogEntry,
+} from "../shared/models";
+import { compute_cart_totals } from "../shared/pricing";
+import {
+  create_seed_catalog,
+  create_seed_promotions,
+  create_seed_restaurants,
+} from "../shared/seed_catalog";
+import {
+  build_partner_a_order_upsert_payload,
+  build_partner_a_status_change_payload,
+  build_partner_b_ticket_state_payload,
+  build_partner_b_ticket_upsert_payload,
+  map_status_for_partner,
+} from "./ordura_payload_builders";
+import type { WebhookSigner } from "./ordura_signer";
+
+export interface OutboundDeliveryTransport {
+  send_webhook(params: {
+    readonly brand: PartnerBrandKey;
+    readonly path: string;
+    readonly deliveryId: string;
+    readonly rawBody: Buffer;
+  }): Promise<{
+    readonly ok: boolean;
+    readonly httpStatus: number;
+    readonly rawEventId: string | null;
+    readonly retryAfterSeconds: number | null;
+    readonly errorMessage: string | null;
+  }>;
+  fetch_receipt?(params: {
+    readonly brand: PartnerBrandKey;
+    readonly rawEventId: string;
+  }): Promise<{
+    readonly ok: boolean;
+    readonly derivedState: string | null;
+  }>;
+}
+
+export interface StoredOutboxAttempt {
+  readonly brand: PartnerBrandKey;
+  readonly orderRef: string;
+  readonly deliveryId: string;
+  readonly path: string;
+  readonly rawBody: Buffer;
+  readonly eventKind: "ORDER_UPSERT" | "STATUS_CHANGE";
+  readonly canonicalStatus: CanonicalOrderStatus;
+  readonly sourceStatusRaw: string;
+}
+
+interface PartnerState {
+  readonly restaurants: PartnerRestaurant[];
+  readonly catalogByTenant: Record<string, PartnerCatalogItem[]>;
+  readonly promotionsByTenant: Record<string, PartnerPromotion[]>;
+  readonly ordersByRef: Map<string, PartnerOrderRecord>;
+  readonly orderRefByClientRequestId: Map<string, string>;
+  readonly outboxByDeliveryId: Map<string, StoredOutboxAttempt>;
+  readonly appliedSyncKeys: Set<string>;
+  readonly syncAuditLog: InboundSyncAuditEntry[];
+  readonly entitySyncVersions: Map<string, number>;
+  orderSeq: number;
+}
+
+export interface CreateOrderInput {
+  readonly tenantId: string;
+  readonly branchId: string;
+  readonly clientRequestId: string;
+  readonly selections: readonly CartSelection[];
+  readonly omitPartnerBNoticeId?: boolean;
+}
+
+export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
+  private readonly baseUrl: string;
+  private readonly signers: Partial<Record<PartnerBrandKey, WebhookSigner>>;
+  private readonly fetchImpl: typeof fetch;
+  private readonly nowEpochSec: () => number;
+
+  constructor(config: {
+    readonly baseUrl: string;
+    readonly signers: Partial<Record<PartnerBrandKey, WebhookSigner>>;
+    readonly fetchImpl?: typeof fetch;
+    readonly nowEpochSec?: () => number;
+  }) {
+    this.baseUrl = config.baseUrl.replace(/\/+$/, "");
+    this.signers = config.signers;
+    this.fetchImpl = config.fetchImpl ?? globalThis.fetch.bind(globalThis);
+    this.nowEpochSec = config.nowEpochSec ?? (() => Math.floor(Date.now() / 1000));
+  }
+
+  async send_webhook(params: {
+    readonly brand: PartnerBrandKey;
+    readonly path: string;
+    readonly deliveryId: string;
+    readonly rawBody: Buffer;
+  }) {
+    const signer = this.signers[params.brand];
+    if (!signer) {
+      return {
+        ok: true,
+        httpStatus: 202,
+        rawEventId: null,
+        retryAfterSeconds: null,
+        errorMessage: "OFFLINE_SIMULATED_NO_SIGNER",
+      };
+    }
+
+    const headers = signer.sign_headers({
+      method: "POST",
+      requestTarget: params.path,
+      timestampSeconds: this.nowEpochSec(),
+      deliveryId: params.deliveryId,
+      rawBody: params.rawBody,
+    });
+
+    try {
+      const response = await this.fetchImpl(`${this.baseUrl}${params.path}`, {
+        method: "POST",
+        headers,
+        body: new Uint8Array(params.rawBody),
+      });
+      const retryAfterRaw = response.headers.get("retry-after");
+      const retryAfterSeconds = retryAfterRaw ? Number.parseInt(retryAfterRaw, 10) : null;
+      let parsedBody: Record<string, unknown> | null = null;
+      try {
+        parsedBody = (await response.json()) as Record<string, unknown>;
+      } catch {
+        parsedBody = null;
+      }
+      const rawEventId =
+        parsedBody && typeof parsedBody.raw_event_id === "string"
+          ? parsedBody.raw_event_id
+          : null;
+
+      return {
+        ok: response.ok,
+        httpStatus: response.status,
+        rawEventId,
+        retryAfterSeconds: Number.isFinite(retryAfterSeconds) ? retryAfterSeconds : null,
+        errorMessage: response.ok
+          ? null
+          : String(parsedBody?.reason_code ?? `HTTP_${response.status}`),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        httpStatus: 503,
+        rawEventId: null,
+        retryAfterSeconds: 2,
+        errorMessage: err instanceof Error ? err.message : "NETWORK_ERROR",
+      };
+    }
+  }
+
+  async fetch_receipt(params: { readonly brand: PartnerBrandKey; readonly rawEventId: string }) {
+    const signer = this.signers[params.brand];
+    if (!signer) {
+      return { ok: false, derivedState: null };
+    }
+    const path = `/api/v1/ingest/events/${params.rawEventId}`;
+    const headers = signer.sign_headers({
+      method: "GET",
+      requestTarget: path,
+      timestampSeconds: this.nowEpochSec(),
+      deliveryId: `rcpt-${randomUUID()}`,
+      rawBody: Buffer.alloc(0),
+    });
+    try {
+      const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method: "GET",
+        headers,
+      });
+      if (!response.ok) {
+        return { ok: false, derivedState: null };
+      }
+      const body = (await response.json()) as Record<string, unknown>;
+      return {
+        ok: true,
+        derivedState: typeof body.derived_state === "string" ? body.derived_state : null,
+      };
+    } catch {
+      return { ok: false, derivedState: null };
+    }
+  }
+}
+
+/**
+ * Stateful multi-partner simulator engine powering BOTH Partner A and Partner B from one codebase:
+ * - Maintains isolated per-partner catalog, channel availability, and targeted promotions.
+ * - Enforces idempotency + monotonic `sync_version` ordering on inbound catalog/promotion sync.
+ * - Creates orders with client idempotency, builds exact ORDURA MockPartnerA/B payloads,
+ *   delivers webhooks with stable `X-Ordura-Delivery-Id` (`IDM-5`), and supports safe retries &
+ *   duplicate delivery testing.
+ */
+export class PartnerSimulatorStore {
+  private readonly states: Record<PartnerBrandKey, PartnerState>;
+  private readonly transport: OutboundDeliveryTransport | null;
+  private readonly nowFn: () => Date;
+  private readonly maxAutoRetries: number;
+  private readonly sleepFn: (ms: number) => Promise<void>;
+
+  constructor(options?: {
+    readonly transport?: OutboundDeliveryTransport | null;
+    readonly nowFn?: () => Date;
+    readonly maxAutoRetries?: number;
+    readonly sleepFn?: (ms: number) => Promise<void>;
+  }) {
+    this.transport = options?.transport ?? null;
+    this.nowFn = options?.nowFn ?? (() => new Date());
+    this.maxAutoRetries = options?.maxAutoRetries ?? 3;
+    this.sleepFn = options?.sleepFn ?? (() => Promise.resolve());
+    this.states = {
+      partner_a: this.create_initial_state("partner_a"),
+      partner_b: this.create_initial_state("partner_b"),
+    };
+  }
+
+  private create_initial_state(brand: PartnerBrandKey): PartnerState {
+    return {
+      restaurants: create_seed_restaurants(brand),
+      catalogByTenant: create_seed_catalog(brand),
+      promotionsByTenant: create_seed_promotions(),
+      ordersByRef: new Map(),
+      orderRefByClientRequestId: new Map(),
+      outboxByDeliveryId: new Map(),
+      appliedSyncKeys: new Set(),
+      syncAuditLog: [],
+      entitySyncVersions: new Map(),
+      orderSeq: 1000,
+    };
+  }
+
+  get_restaurants(brand: PartnerBrandKey): readonly PartnerRestaurant[] {
+    return this.states[brand].restaurants;
+  }
+
+  get_catalog(brand: PartnerBrandKey, tenantId: string): readonly PartnerCatalogItem[] {
+    return this.states[brand].catalogByTenant[tenantId] ?? [];
+  }
+
+  get_promotions(brand: PartnerBrandKey, tenantId: string): readonly PartnerPromotion[] {
+    return this.states[brand].promotionsByTenant[tenantId] ?? [];
+  }
+
+  list_orders(brand: PartnerBrandKey): readonly PartnerOrderRecord[] {
+    return [...this.states[brand].ordersByRef.values()].sort((a, b) =>
+      b.placedAtIso.localeCompare(a.placedAtIso),
+    );
+  }
+
+  get_order(brand: PartnerBrandKey, orderRef: string): PartnerOrderRecord | null {
+    return this.states[brand].ordersByRef.get(orderRef) ?? null;
+  }
+
+  get_sync_audit_log(brand: PartnerBrandKey): readonly InboundSyncAuditEntry[] {
+    return this.states[brand].syncAuditLog;
+  }
+
+  get_reconcile_digest(brand: PartnerBrandKey, tenantId: string) {
+    const items = this.get_catalog(brand, tenantId).map((item) => ({
+      canonicalMenuItemId: item.canonicalMenuItemId,
+      externalItemId: item.externalItemId,
+      basePriceMinor: item.basePriceMinor,
+      channelPriceMinor: item.channelPriceMinor,
+      isPublished: item.isPublished,
+      isAvailable: item.isAvailable,
+      syncVersion: item.syncVersion,
+    }));
+    const promotions = this.get_promotions(brand, tenantId).map((p) => ({
+      promotionId: p.promotionId,
+      isActive: p.isActive,
+      syncVersion: p.syncVersion,
+      startsAtIso: p.startsAtIso,
+      endsAtIso: p.endsAtIso,
+    }));
+    return {
+      brand,
+      sourceCode: PARTNER_BRANDS[brand].sourceCode,
+      capabilities: PARTNER_BRANDS[brand].capabilities,
+      tenantId,
+      items,
+      promotions,
+    };
+  }
+
+  /**
+   * Inbound Catalog Sync Receiver (ORDURA -> Partner Sync -> Partner App).
+   * Enforces idempotency (`idempotencyKey`) and monotonic `syncVersion` per entity.
+   */
+  apply_catalog_sync(
+    brand: PartnerBrandKey,
+    payload: CatalogSyncPayload,
+  ): { readonly outcome: InboundSyncAuditEntry["outcome"]; readonly appliedCount: number } {
+    const state = this.states[brand];
+    const nowIso = this.nowFn().toISOString();
+
+    if (state.appliedSyncKeys.has(payload.idempotencyKey)) {
+      const entry: InboundSyncAuditEntry = {
+        idempotencyKey: payload.idempotencyKey,
+        receivedAtIso: nowIso,
+        brand,
+        entityType: "CATALOG_ITEM",
+        entityId: payload.tenantId,
+        syncVersion: payload.syncVersion,
+        outcome: "DUPLICATE_IGNORED",
+        summaryAr: `تجاهل مزامنة كتالوج مكررة (${payload.idempotencyKey})`,
+      };
+      state.syncAuditLog.unshift(entry);
+      return { outcome: "DUPLICATE_IGNORED", appliedCount: 0 };
+    }
+
+    const existingList = [...(state.catalogByTenant[payload.tenantId] ?? [])];
+    let appliedCount = 0;
+
+    for (const incoming of payload.items) {
+      const entityKey = `item:${payload.tenantId}:${incoming.canonicalMenuItemId}`;
+      const prevVersion = state.entitySyncVersions.get(entityKey) ?? 0;
+      const incomingVersion = Math.max(incoming.syncVersion, payload.syncVersion);
+      if (incomingVersion < prevVersion) {
+        state.syncAuditLog.unshift({
+          idempotencyKey: payload.idempotencyKey,
+          receivedAtIso: nowIso,
+          brand,
+          entityType: "CATALOG_ITEM",
+          entityId: incoming.canonicalMenuItemId,
+          syncVersion: incomingVersion,
+          outcome: "STALE_VERSION_IGNORED",
+          summaryAr: `تجاهل نسخة قديمة (${incomingVersion} < ${prevVersion}) للصنف ${incoming.nameAr}`,
+        });
+        continue;
+      }
+
+      const idx = existingList.findIndex(
+        (i) => i.canonicalMenuItemId === incoming.canonicalMenuItemId,
+      );
+      const updatedItem: PartnerCatalogItem = { ...incoming, syncVersion: incomingVersion };
+      if (idx >= 0) {
+        existingList[idx] = updatedItem;
+      } else {
+        existingList.push(updatedItem);
+      }
+      state.entitySyncVersions.set(entityKey, incomingVersion);
+      appliedCount += 1;
+    }
+
+    state.catalogByTenant[payload.tenantId] = existingList;
+    state.appliedSyncKeys.add(payload.idempotencyKey);
+
+    const outcome: InboundSyncAuditEntry["outcome"] =
+      appliedCount > 0 ? "APPLIED" : "STALE_VERSION_IGNORED";
+    state.syncAuditLog.unshift({
+      idempotencyKey: payload.idempotencyKey,
+      receivedAtIso: nowIso,
+      brand,
+      entityType: "CATALOG_ITEM",
+      entityId: payload.tenantId,
+      syncVersion: payload.syncVersion,
+      outcome,
+      summaryAr:
+        appliedCount > 0
+          ? `تم تحديث ${appliedCount} صنف في ${PARTNER_BRANDS[brand].nameAr} (نسخة ${payload.syncVersion})`
+          : `لم تُطبَّق تحديثات (نسخ قديمة)`,
+    });
+    return { outcome, appliedCount };
+  }
+
+  /**
+   * Inbound Promotion Sync Receiver (ORDURA -> Partner Sync -> Partner App).
+   * Applies targeted promotions ONLY to the partner receiving the sync call, preserving
+   * normal pricing on non-targeted partners (e.g., Partner A promo leaves Partner B untouched).
+   */
+  apply_promotion_sync(
+    brand: PartnerBrandKey,
+    payload: PromotionSyncPayload,
+  ): { readonly outcome: InboundSyncAuditEntry["outcome"] } {
+    const state = this.states[brand];
+    const nowIso = this.nowFn().toISOString();
+
+    if (state.appliedSyncKeys.has(payload.idempotencyKey)) {
+      state.syncAuditLog.unshift({
+        idempotencyKey: payload.idempotencyKey,
+        receivedAtIso: nowIso,
+        brand,
+        entityType: payload.action === "EXPIRE" ? "PROMOTION_EXPIRE" : "PROMOTION",
+        entityId: payload.promotion.promotionId,
+        syncVersion: payload.syncVersion,
+        outcome: "DUPLICATE_IGNORED",
+        summaryAr: `تجاهل مزامنة عرض مكررة (${payload.promotion.nameAr})`,
+      });
+      return { outcome: "DUPLICATE_IGNORED" };
+    }
+
+    const entityKey = `promo:${payload.tenantId}:${payload.promotion.promotionId}`;
+    const prevVersion = state.entitySyncVersions.get(entityKey) ?? 0;
+    const incomingVersion = Math.max(payload.promotion.syncVersion, payload.syncVersion);
+    if (incomingVersion < prevVersion) {
+      state.syncAuditLog.unshift({
+        idempotencyKey: payload.idempotencyKey,
+        receivedAtIso: nowIso,
+        brand,
+        entityType: payload.action === "EXPIRE" ? "PROMOTION_EXPIRE" : "PROMOTION",
+        entityId: payload.promotion.promotionId,
+        syncVersion: incomingVersion,
+        outcome: "STALE_VERSION_IGNORED",
+        summaryAr: `تجاهل نسخة عرض قديمة (${incomingVersion} < ${prevVersion})`,
+      });
+      return { outcome: "STALE_VERSION_IGNORED" };
+    }
+
+    const promos = [...(state.promotionsByTenant[payload.tenantId] ?? [])];
+    const updatedPromo: PartnerPromotion = {
+      ...payload.promotion,
+      isActive: payload.action === "EXPIRE" ? false : payload.promotion.isActive,
+      syncVersion: incomingVersion,
+    };
+
+    const idx = promos.findIndex((p) => p.promotionId === updatedPromo.promotionId);
+    if (idx >= 0) {
+      promos[idx] = updatedPromo;
+    } else {
+      promos.push(updatedPromo);
+    }
+
+    state.promotionsByTenant[payload.tenantId] = promos;
+    state.entitySyncVersions.set(entityKey, incomingVersion);
+    state.appliedSyncKeys.add(payload.idempotencyKey);
+
+    state.syncAuditLog.unshift({
+      idempotencyKey: payload.idempotencyKey,
+      receivedAtIso: nowIso,
+      brand,
+      entityType: payload.action === "EXPIRE" ? "PROMOTION_EXPIRE" : "PROMOTION",
+      entityId: updatedPromo.promotionId,
+      syncVersion: incomingVersion,
+      outcome: "APPLIED",
+      summaryAr:
+        payload.action === "EXPIRE"
+          ? `انتهى العرض «${updatedPromo.nameAr}» في ${PARTNER_BRANDS[brand].nameAr} وعادت الأسعار الطبيعية`
+          : `تم تفعيل العرض «${updatedPromo.nameAr}» (${updatedPromo.badgeAr}) في ${PARTNER_BRANDS[brand].nameAr}`,
+    });
+
+    return { outcome: "APPLIED" };
+  }
+
+  /**
+   * Creates an order from cart selections (idempotent via `clientRequestId`),
+   * constructs the exact ORDURA partner webhook payload, and delivers it safely.
+   */
+  async create_order(
+    brand: PartnerBrandKey,
+    input: CreateOrderInput,
+  ): Promise<{ readonly order: PartnerOrderRecord; readonly isDuplicateClientRequest: boolean }> {
+    const state = this.states[brand];
+    const existingRef = state.orderRefByClientRequestId.get(input.clientRequestId);
+    if (existingRef) {
+      const existingOrder = state.ordersByRef.get(existingRef);
+      if (existingOrder) {
+        return { order: existingOrder, isDuplicateClientRequest: true };
+      }
+    }
+
+    const restaurant = state.restaurants.find((r) => r.tenantId === input.tenantId);
+    if (!restaurant) {
+      throw new Error(`المطعم غير موجود: ${input.tenantId}`);
+    }
+    const branch = restaurant.branches.find((b) => b.branchId === input.branchId);
+    if (!branch || !branch.isActive) {
+      throw new Error("الفرع غير نشط أو غير مرتبط حالياً.");
+    }
+
+    const nowDate = this.nowFn();
+    const nowIso = nowDate.toISOString();
+    const catalog = this.get_catalog(brand, input.tenantId);
+    const promotions = this.get_promotions(brand, input.tenantId);
+
+    const totals = compute_cart_totals({
+      selections: input.selections,
+      catalog,
+      promotions,
+      branchId: branch.branchId,
+      deliveryFeeMinor: restaurant.deliveryFeeMinor,
+      nowMs: nowDate.getTime(),
+    });
+
+    state.orderSeq += 1;
+    const prefix = brand === "partner_a" ? "WSL" : "SFR";
+    const orderRef = `${prefix}-2026-${state.orderSeq}`;
+    const sourceStatusRaw = map_status_for_partner(brand, "NEW");
+
+    const order: PartnerOrderRecord = {
+      orderRef,
+      brand,
+      tenantId: restaurant.tenantId,
+      restaurantNameAr: restaurant.nameAr,
+      branchId: branch.branchId,
+      branchNameAr: branch.branchNameAr,
+      externalStoreId: branch.externalStoreId,
+      clientRequestId: input.clientRequestId,
+      revisionSeq: 1,
+      status: "NEW",
+      sourceStatusRaw,
+      currency: "YER",
+      subtotalMinor: totals.subtotalMinor,
+      discountMinor: totals.discountMinor,
+      deliveryFeeMinor: totals.deliveryFeeMinor,
+      totalMinor: totals.totalMinor,
+      lines: totals.lines,
+      placedAtIso: nowIso,
+      updatedAtIso: nowIso,
+      statusTimeline: [
+        {
+          status: "NEW",
+          sourceStatusRaw,
+          atIso: nowIso,
+        },
+      ],
+      deliveries: [],
+    };
+
+    const deliveryId = `dlv-${brand}-${orderRef}-v1`;
+    const payloadObj =
+      brand === "partner_a"
+        ? build_partner_a_order_upsert_payload({
+            order,
+            eventId: `evt-${brand}-${orderRef}-new`,
+            occurredAtIso: nowIso,
+          })
+        : build_partner_b_ticket_upsert_payload({
+            order,
+            noticeId: input.omitPartnerBNoticeId ? null : `ntc-${brand}-${orderRef}-new`,
+            occurredAtIso: nowIso,
+          });
+
+    const rawBody = Buffer.from(JSON.stringify(payloadObj), "utf-8");
+    const path = `/api/v1/ingest/${PARTNER_BRANDS[brand].sourceCode}`;
+    const outboxEntry: StoredOutboxAttempt = {
+      brand,
+      orderRef,
+      deliveryId,
+      path,
+      rawBody,
+      eventKind: "ORDER_UPSERT",
+      canonicalStatus: "NEW",
+      sourceStatusRaw,
+    };
+
+    state.ordersByRef.set(orderRef, order);
+    state.orderRefByClientRequestId.set(input.clientRequestId, orderRef);
+    state.outboxByDeliveryId.set(deliveryId, outboxEntry);
+
+    const deliveryLog = await this.deliver_outbox_entry(outboxEntry, false);
+    const updatedOrder: PartnerOrderRecord = {
+      ...order,
+      deliveries: [deliveryLog],
+    };
+    state.ordersByRef.set(orderRef, updatedOrder);
+    return { order: updatedOrder, isDuplicateClientRequest: false };
+  }
+
+  /**
+   * Advances or cancels a partner order and pushes a signed `STATUS_CHANGE` webhook to ORDURA.
+   */
+  async update_order_status(
+    brand: PartnerBrandKey,
+    orderRef: string,
+    nextStatus: CanonicalOrderStatus,
+    options?: { readonly cancelReason?: string; readonly omitPartnerBNoticeId?: boolean },
+  ): Promise<PartnerOrderRecord> {
+    const state = this.states[brand];
+    const current = state.ordersByRef.get(orderRef);
+    if (!current) {
+      throw new Error(`الطلب غير موجود: ${orderRef}`);
+    }
+
+    const nowIso = this.nowFn().toISOString();
+    const sourceStatusRaw = map_status_for_partner(brand, nextStatus);
+    const nextRevision = current.revisionSeq + 1;
+
+    const updatedBase: PartnerOrderRecord = {
+      ...current,
+      revisionSeq: nextRevision,
+      status: nextStatus,
+      sourceStatusRaw,
+      updatedAtIso: nowIso,
+      statusTimeline: [
+        ...current.statusTimeline,
+        {
+          status: nextStatus,
+          sourceStatusRaw,
+          atIso: nowIso,
+        },
+      ],
+    };
+
+    const deliveryId = `dlv-${brand}-${orderRef}-r${nextRevision}-${nextStatus.toLowerCase()}`;
+    const payloadObj =
+      brand === "partner_a"
+        ? build_partner_a_status_change_payload({
+            order: updatedBase,
+            eventId: `evt-${brand}-${orderRef}-r${nextRevision}`,
+            occurredAtIso: nowIso,
+            cancelReason: options?.cancelReason,
+          })
+        : build_partner_b_ticket_state_payload({
+            order: updatedBase,
+            noticeId: options?.omitPartnerBNoticeId
+              ? null
+              : `ntc-${brand}-${orderRef}-r${nextRevision}`,
+            occurredAtIso: nowIso,
+            cancelReason: options?.cancelReason,
+          });
+
+    const rawBody = Buffer.from(JSON.stringify(payloadObj), "utf-8");
+    const path = `/api/v1/ingest/${PARTNER_BRANDS[brand].sourceCode}`;
+    const outboxEntry: StoredOutboxAttempt = {
+      brand,
+      orderRef,
+      deliveryId,
+      path,
+      rawBody,
+      eventKind: "STATUS_CHANGE",
+      canonicalStatus: nextStatus,
+      sourceStatusRaw,
+    };
+    state.outboxByDeliveryId.set(deliveryId, outboxEntry);
+
+    const deliveryLog = await this.deliver_outbox_entry(outboxEntry, false);
+    const finalOrder: PartnerOrderRecord = {
+      ...updatedBase,
+      deliveries: [...current.deliveries, deliveryLog],
+    };
+    state.ordersByRef.set(orderRef, finalOrder);
+    return finalOrder;
+  }
+
+  /**
+   * Re-transmits the EXACT same `deliveryId` and `rawBody` bytes (fresh timestamp/signature)
+   * to prove ORDURA `IDM-5` duplicate idempotency or recover a previously failed delivery.
+   */
+  async replay_or_retry_delivery(
+    brand: PartnerBrandKey,
+    orderRef: string,
+    deliveryId: string,
+    isDuplicateReplay: boolean,
+  ): Promise<PartnerOrderRecord> {
+    const state = this.states[brand];
+    const order = state.ordersByRef.get(orderRef);
+    const outboxEntry = state.outboxByDeliveryId.get(deliveryId);
+    if (!order || !outboxEntry) {
+      throw new Error(`تعذر العثور على سجل الإرسال: ${deliveryId}`);
+    }
+
+    const logEntry = await this.deliver_outbox_entry(outboxEntry, isDuplicateReplay);
+    const updatedOrder: PartnerOrderRecord = {
+      ...order,
+      deliveries: [...order.deliveries, logEntry],
+    };
+    state.ordersByRef.set(orderRef, updatedOrder);
+    return updatedOrder;
+  }
+
+  private async deliver_outbox_entry(
+    entry: StoredOutboxAttempt,
+    isDuplicateReplay: boolean,
+  ): Promise<WebhookDeliveryLogEntry> {
+    const nowIso = this.nowFn().toISOString();
+
+    if (!this.transport) {
+      return {
+        deliveryId: entry.deliveryId,
+        eventKind: entry.eventKind,
+        canonicalStatus: entry.canonicalStatus,
+        sourceStatusRaw: entry.sourceStatusRaw,
+        attempts: 1,
+        state: "SIMULATED_LOCAL",
+        httpStatus: 202,
+        orduraRawEventId: `sim-${entry.deliveryId}`,
+        orduraDerivedState: "SETTLED",
+        lastError: null,
+        isDuplicateReplay,
+        updatedAtIso: nowIso,
+      };
+    }
+
+    let attempts = 0;
+    let lastHttpStatus: number | null = null;
+    let lastError: string | null = null;
+    let rawEventId: string | null = null;
+
+    while (attempts <= this.maxAutoRetries) {
+      attempts += 1;
+      const result = await this.transport.send_webhook({
+        brand: entry.brand,
+        path: entry.path,
+        deliveryId: entry.deliveryId,
+        rawBody: entry.rawBody,
+      });
+
+      lastHttpStatus = result.httpStatus;
+      rawEventId = result.rawEventId;
+
+      if (result.errorMessage === "OFFLINE_SIMULATED_NO_SIGNER") {
+        return {
+          deliveryId: entry.deliveryId,
+          eventKind: entry.eventKind,
+          canonicalStatus: entry.canonicalStatus,
+          sourceStatusRaw: entry.sourceStatusRaw,
+          attempts,
+          state: "SIMULATED_LOCAL",
+          httpStatus: 202,
+          orduraRawEventId: `sim-${entry.deliveryId}`,
+          orduraDerivedState: "SETTLED",
+          lastError: null,
+          isDuplicateReplay,
+          updatedAtIso: this.nowFn().toISOString(),
+        };
+      }
+
+      if (result.ok) {
+        let derivedState: string | null = "RECEIVED";
+        if (rawEventId && this.transport.fetch_receipt) {
+          const receipt = await this.transport.fetch_receipt({
+            brand: entry.brand,
+            rawEventId,
+          });
+          if (receipt.ok && receipt.derivedState) {
+            derivedState = receipt.derivedState;
+          }
+        }
+        return {
+          deliveryId: entry.deliveryId,
+          eventKind: entry.eventKind,
+          canonicalStatus: entry.canonicalStatus,
+          sourceStatusRaw: entry.sourceStatusRaw,
+          attempts,
+          state: derivedState === "SETTLED" ? "SETTLED" : "ACCEPTED",
+          httpStatus: result.httpStatus,
+          orduraRawEventId: rawEventId,
+          orduraDerivedState: derivedState,
+          lastError: null,
+          isDuplicateReplay,
+          updatedAtIso: this.nowFn().toISOString(),
+        };
+      }
+
+      lastError = result.errorMessage ?? `HTTP_${result.httpStatus}`;
+      const isRetryable = result.httpStatus === 429 || result.httpStatus >= 500;
+      if (!isRetryable || attempts > this.maxAutoRetries) {
+        return {
+          deliveryId: entry.deliveryId,
+          eventKind: entry.eventKind,
+          canonicalStatus: entry.canonicalStatus,
+          sourceStatusRaw: entry.sourceStatusRaw,
+          attempts,
+          state: isRetryable ? "RETRYING" : "FAILED",
+          httpStatus: lastHttpStatus,
+          orduraRawEventId: rawEventId,
+          orduraDerivedState: null,
+          lastError,
+          isDuplicateReplay,
+          updatedAtIso: this.nowFn().toISOString(),
+        };
+      }
+
+      const waitSec = result.retryAfterSeconds ?? Math.min(10, 2 ** (attempts - 1));
+      await this.sleepFn(waitSec * 1000);
+    }
+
+    return {
+      deliveryId: entry.deliveryId,
+      eventKind: entry.eventKind,
+      canonicalStatus: entry.canonicalStatus,
+      sourceStatusRaw: entry.sourceStatusRaw,
+      attempts,
+      state: "FAILED",
+      httpStatus: lastHttpStatus,
+      orduraRawEventId: rawEventId,
+      orduraDerivedState: null,
+      lastError,
+      isDuplicateReplay,
+      updatedAtIso: this.nowFn().toISOString(),
+    };
+  }
+}

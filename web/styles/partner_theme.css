@@ -1,0 +1,80 @@
+@import "tailwindcss";
+@import "../../partners/partner_a/theme.css";
+@import "../../partners/partner_b/theme.css";
+
+/*
+ * Partner Apps Shared Base Stylesheet
+ *
+ * Per-partner palettes live in isolated files:
+ * - `partners/partner_a/theme.css` (Warm Emerald & Coral)
+ * - `partners/partner_b/theme.css` (Deep Burgundy & Saffron)
+ *
+ * Neither Partner A nor Partner B shares ORDURA's own Navy (#0B2E3B) / Teal (#0B6670) identity.
+ */
+
+:root {
+  font-family: "IBM Plex Sans Arabic", "IBM Plex Sans", "Segoe UI", Tahoma, Arial, sans-serif;
+  line-height: 1.5;
+  font-synthesis-weight: none;
+  text-rendering: optimizeLegibility;
+  /* Official ORDURA reference tokens strictly for the ORDURA integration badge */
+  --ordura-primary-900: #0b2e3b;
+  --ordura-primary-700: #0b6670;
+  --ordura-primary-500: #14b8a6;
+  --ordura-accent-500: #f97316;
+  --ordura-surface: #ffffff;
+  --ordura-border: #e5e7eb;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: #f7faf8;
+  color: #13221d;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.partner-shell {
+  min-height: 100vh;
+  background-color: var(--p-canvas);
+  color: var(--p-text-primary);
+}
+
+.partner-surface {
+  background-color: var(--p-surface);
+  border: 1px solid var(--p-border);
+}
+
+.partner-surface-subtle {
+  background-color: var(--p-surface-subtle);
+  border: 1px solid var(--p-border);
+}
+
+.partner-btn-primary {
+  background-color: var(--p-primary);
+  color: #ffffff;
+  transition: background-color 150ms ease, transform 100ms ease;
+}
+
+.partner-btn-primary:hover:not(:disabled) {
+  background-color: var(--p-primary-hover);
+}
+
+.partner-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.partner-promo-card {
+  background-color: var(--p-promo-bg);
+  border: 1px solid var(--p-promo-border);
+  color: var(--p-promo-text);
+}
+
+.partner-promo-badge {
+  background-color: var(--p-promo-badge);
+  color: #ffffff;
+}

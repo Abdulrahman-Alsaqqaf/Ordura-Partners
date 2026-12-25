@@ -1,0 +1,228 @@
+import { Minus, Plus, Send, ShoppingBag, Trash2, X } from "lucide-react";
+import type { PartnerBrandKey } from "../../shared/brands";
+import type { CartSelection, PartnerCatalogItem, PartnerPromotion } from "../../shared/models";
+import { compute_cart_totals, format_yer_display } from "../../shared/pricing";
+
+interface CartDrawerProps {
+  readonly isOpen: boolean;
+  readonly brandKey: PartnerBrandKey;
+  readonly restaurantNameAr: string;
+  readonly branchNameAr: string;
+  readonly branchId: string;
+  readonly deliveryFeeMinor: number;
+  readonly selections: readonly CartSelection[];
+  readonly catalog: readonly PartnerCatalogItem[];
+  readonly promotions: readonly PartnerPromotion[];
+  readonly omitPartnerBNoticeId: boolean;
+  readonly onToggleOmitNoticeId: (next: boolean) => void;
+  readonly isSubmitting: boolean;
+  readonly onUpdateQuantity: (index: number, delta: number) => void;
+  readonly onRemoveLine: (index: number) => void;
+  readonly onSubmitOrder: () => void;
+  readonly onClose: () => void;
+}
+
+export function CartDrawer({
+  isOpen,
+  brandKey,
+  restaurantNameAr,
+  branchNameAr,
+  branchId,
+  deliveryFeeMinor,
+  selections,
+  catalog,
+  promotions,
+  omitPartnerBNoticeId,
+  onToggleOmitNoticeId,
+  isSubmitting,
+  onUpdateQuantity,
+  onRemoveLine,
+  onSubmitOrder,
+  onClose,
+}: CartDrawerProps) {
+  if (!isOpen) {
+    return null;
+  }
+
+  let computedTotals = null;
+  let computationError: string | null = null;
+  if (selections.length > 0) {
+    try {
+      computedTotals = compute_cart_totals({
+        selections,
+        catalog,
+        promotions,
+        branchId,
+        deliveryFeeMinor,
+      });
+    } catch (err) {
+      computationError = err instanceof Error ? err.message : "تعذر حساب السلة.";
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/45"
+      role="dialog"
+      aria-modal="true"
+      aria-label="سلة المشتريات"
+    >
+      <div
+        className="flex h-full w-full max-w-md flex-col justify-between shadow-2xl"
+        style={{ backgroundColor: "var(--p-surface)", color: "var(--p-text-primary)" }}
+      >
+        <div
+          className="flex items-center justify-between border-b px-5 py-4"
+          style={{ borderColor: "var(--p-border)" }}
+        >
+          <div className="flex items-center gap-2">
+            <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+            <div>
+              <h2 className="text-base font-bold">سلة الطلب</h2>
+              <p className="text-xs" style={{ color: "var(--p-text-secondary)" }}>
+                {restaurantNameAr} · {branchNameAr}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق السلة"
+            className="rounded-lg p-1.5 hover:bg-black/5"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-3 overflow-y-auto p-5">
+          {selections.length === 0 ? (
+            <div className="partner-surface-subtle rounded-2xl p-6 text-center text-sm">
+              <p className="font-semibold">سلتك فارغة حالياً</p>
+              <p className="mt-1 text-xs" style={{ color: "var(--p-text-secondary)" }}>
+                أضف أصنافاً من القائمة لتجربة إنشاء الطلب وإرساله عبر مسار ORDURA المعتمد.
+              </p>
+            </div>
+          ) : computationError ? (
+            <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-xs text-rose-800">
+              {computationError}
+            </div>
+          ) : (
+            computedTotals?.lines.map((line, index) => (
+              <div
+                key={`${line.canonicalMenuItemId}-${index}`}
+                className="partner-surface rounded-xl p-3.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold">{line.itemNameAr}</p>
+                    {line.modifiers.length > 0 && (
+                      <p className="text-[11px]" style={{ color: "var(--p-text-secondary)" }}>
+                        إضافات: {line.modifiers.map((m) => m.nameAr).join("، ")}
+                      </p>
+                    )}
+                    {line.promotionId && (
+                      <span className="partner-promo-badge mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold">
+                        سعر عرض مخصص
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveLine(index)}
+                    aria-label={`حذف ${line.itemNameAr}`}
+                    className="rounded p-1 text-rose-700 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between">
+                  <div className="inline-flex items-center gap-2 rounded-lg border px-2 py-1" style={{ borderColor: "var(--p-border)" }}>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateQuantity(index, -1)}
+                      aria-label="تقليل الكمية"
+                      className="p-0.5"
+                    >
+                      <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <span className="tabular-nums text-xs font-bold">{line.quantity}</span>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateQuantity(index, 1)}
+                      aria-label="زيادة الكمية"
+                      className="p-0.5"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <span className="tabular-nums text-sm font-extrabold">
+                    {format_yer_display(line.lineTotalMinor)}
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div
+          className="space-y-3 border-t p-5"
+          style={{ borderColor: "var(--p-border)", backgroundColor: "var(--p-surface-subtle)" }}
+        >
+          {brandKey === "partner_b" && (
+            <label className="flex cursor-pointer items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={omitPartnerBNoticeId}
+                onChange={(e) => onToggleOmitNoticeId(e.target.checked)}
+              />
+              <span>اختبار Partner B بدون `notice_id` (مسار التوافق البديل في ORDURA)</span>
+            </label>
+          )}
+
+          {computedTotals && (
+            <dl className="space-y-1.5 text-xs">
+              <div className="flex justify-between">
+                <dt>المجموع الفرعي</dt>
+                <dd className="tabular-nums font-semibold">
+                  {format_yer_display(computedTotals.subtotalMinor)}
+                </dd>
+              </div>
+              {computedTotals.discountMinor > 0 && (
+                <div className="flex justify-between font-bold" style={{ color: "var(--p-promo-badge)" }}>
+                  <dt>خصم العروض المخصصة</dt>
+                  <dd className="tabular-nums">-{format_yer_display(computedTotals.discountMinor)}</dd>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <dt>رسوم التوصيل</dt>
+                <dd className="tabular-nums font-semibold">
+                  {format_yer_display(computedTotals.deliveryFeeMinor)}
+                </dd>
+              </div>
+              <div
+                className="flex justify-between border-t pt-2 text-sm font-extrabold"
+                style={{ borderColor: "var(--p-border)" }}
+              >
+                <dt>الإجمالي النهائي</dt>
+                <dd data-testid="cart-grand-total" className="tabular-nums">
+                  {format_yer_display(computedTotals.totalMinor)}
+                </dd>
+              </div>
+            </dl>
+          )}
+
+          <button
+            type="button"
+            disabled={!computedTotals || isSubmitting}
+            onClick={onSubmitOrder}
+            className="partner-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold"
+          >
+            <Send className="h-4 w-4" aria-hidden="true" />
+            <span>{isSubmitting ? "جاري إرسال الطلب إلى ORDURA..." : "تأكيد وإرسال الطلب"}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
