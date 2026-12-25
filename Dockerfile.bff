@@ -1,0 +1,20 @@
+# Ordura-Partners BFF Container (Native Node.js 24 — Provider-Neutral)
+FROM node:24-slim AS runtime
+
+ENV NODE_ENV=production
+
+WORKDIR /app
+
+COPY --chown=node:node package.json package-lock.json ./
+COPY --chown=node:node partners ./partners
+COPY --chown=node:node shared ./shared
+COPY --chown=node:node bff ./bff
+
+USER node
+
+EXPOSE 8100
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:8100/api/sim/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+CMD ["node", "./bff/server.ts"]
