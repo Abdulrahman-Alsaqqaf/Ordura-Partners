@@ -48,6 +48,8 @@ export interface ClientCreateOrderInput {
 
 export interface PartnerBootstrapPayload {
   readonly brand: PartnerBrandConfig;
+  readonly mode?: "live" | "demo";
+  readonly orduraConfigured?: boolean;
   readonly restaurants: readonly PartnerRestaurant[];
   readonly catalogs: Readonly<Record<string, readonly PartnerCatalogItem[]>>;
   readonly promotions: Readonly<Record<string, readonly PartnerPromotion[]>>;
@@ -74,6 +76,7 @@ export interface PartnerApiClient {
     deliveryId: string,
     isDuplicateReplay: boolean,
   ): Promise<PartnerOrderRecord>;
+  refresh_receipts(brand: PartnerBrandKey, orderRef: string): Promise<PartnerOrderRecord>;
   push_catalog_sync(
     brand: PartnerBrandKey,
     payload: CatalogSyncPayload,
@@ -277,6 +280,14 @@ export class LocalBrowserPartnerApiClient implements PartnerApiClient {
     };
     state.ordersByRef.set(orderRef, updated);
     return updated;
+  }
+
+  async refresh_receipts(brand: PartnerBrandKey, orderRef: string): Promise<PartnerOrderRecord> {
+    const order = this.states[brand].ordersByRef.get(orderRef);
+    if (!order) {
+      throw new Error(`الطلب غير موجود: ${orderRef}`);
+    }
+    return order;
   }
 
   async replay_or_retry_delivery(
@@ -548,6 +559,15 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
     return res.order;
   }
 
+  async refresh_receipts(brand: PartnerBrandKey, orderRef: string): Promise<PartnerOrderRecord> {
+    const res = await this.request_json<{ readonly order: PartnerOrderRecord }>(
+      brand,
+      `/${brand}/orders/${encodeURIComponent(orderRef)}/receipts/refresh`,
+      { method: "POST" },
+    );
+    return res.order;
+  }
+
   push_catalog_sync(brand: PartnerBrandKey, payload: CatalogSyncPayload) {
     return this.request_json<{
       readonly outcome: InboundSyncAuditEntry["outcome"];
@@ -572,8 +592,12 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
   }
 }
 
-export async function resolve_partner_api_client(): Promise<PartnerApiClient> {
-  const configuredMode = (import.meta.env.VITE_PARTNER_DATA_MODE as string | undefined)?.trim();
+export async function resolve_partner_api_client(
+  activeBrand?: PartnerBrandKey,
+): Promise<PartnerApiClient> {
+  const configuredMode = (import.meta.env.VITE_PARTNER_DATA_MODE as string | undefined)
+    ?.trim()
+    .toLowerCase();
   const envMap: Record<string, string | undefined> = {
     VITE_PARTNER_A_API_URL: import.meta.env.VITE_PARTNER_A_API_URL as string | undefined,
     VITE_PARTNER_B_API_URL: import.meta.env.VITE_PARTNER_B_API_URL as string | undefined,
@@ -583,24 +607,26 @@ export async function resolve_partner_api_client(): Promise<PartnerApiClient> {
     partner_a: resolve_partner_api_base_url("partner_a", envMap),
     partner_b: resolve_partner_api_base_url("partner_b", envMap),
   };
-  const healthProbeBase = baseUrlByBrand.partner_a;
+  const probeBrand: PartnerBrandKey = activeBrand ?? "partner_a";
+  const healthProbeBase = baseUrlByBrand[probeBrand];
   const syncToken = (import.meta.env.VITE_PARTNER_SIM_SYNC_TOKEN as string | undefined)?.trim();
 
   if (configuredMode === "local") {
     return new LocalBrowserPartnerApiClient();
   }
   if (configuredMode === "bff") {
+    // STRICT real BFF mode — NEVER silently fall back to browser simulation!
     return new BffHttpPartnerApiClient({ baseUrlByBrand, syncToken });
   }
 
-  // Default "auto": use live Partner Simulator BFF when reachable, else local browser simulator
+  // Optional "auto" mode: use Partner BFF when reachable, else explicit local demo fallback
   try {
     const res = await fetch(`${healthProbeBase}/health`);
     if (res.ok) {
       return new BffHttpPartnerApiClient({ baseUrlByBrand, syncToken });
     }
   } catch {
-    // BFF not running locally; fall back cleanly to browser simulation
+    // BFF unreachable in explicit "auto" mode; fall back to local browser demo
   }
   return new LocalBrowserPartnerApiClient();
 }

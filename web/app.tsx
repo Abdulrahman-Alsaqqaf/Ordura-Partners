@@ -80,7 +80,7 @@ export function PartnerApp({
       return;
     }
     let cancelled = false;
-    void resolve_partner_api_client().then((resolved) => {
+    void resolve_partner_api_client(brandKey).then((resolved) => {
       if (!cancelled) {
         setClient(resolved);
       }
@@ -88,7 +88,7 @@ export function PartnerApp({
     return () => {
       cancelled = true;
     };
-  }, [injectedClient]);
+  }, [injectedClient, brandKey]);
 
   const refreshBrandData = useCallback(
     async (activeClient: PartnerApiClient, targetBrand: PartnerBrandKey) => {
@@ -310,6 +310,26 @@ export function PartnerApp({
     }
   };
 
+  const handleRefreshReceipts = async (orderRef: string) => {
+    if (!client) return;
+    setBusyOrderRef(orderRef);
+    try {
+      await client.refresh_receipts(brandKey, orderRef);
+      await refreshBrandData(client, brandKey);
+      setFeedback({
+        kind: "info",
+        text: `تم تحديث إيصالات الاستقبال للطلب ${orderRef} من ORDURA.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "تعذر تحديث الإيصالات من ORDURA.",
+      });
+    } finally {
+      setBusyOrderRef(null);
+    }
+  };
+
   const handleApplyPartnerAOnlyPromo = async () => {
     if (!client) return;
     setIsSyncing(true);
@@ -470,6 +490,7 @@ export function PartnerApp({
       <PartnerHeader
         brand={brandConfig}
         clientMode={client?.mode ?? "local"}
+        bffMode={data?.mode}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         allowBrandSwitch={allowBrandSwitch}
@@ -525,6 +546,7 @@ export function PartnerApp({
             onCancelOrder={(ref) => void handleCancelOrder(ref)}
             onReplayDuplicate={(ref, dlvId) => void handleReplayOrRetry(ref, dlvId, true)}
             onRetryDelivery={(ref, dlvId) => void handleReplayOrRetry(ref, dlvId, false)}
+            onRefreshReceipts={(ref) => void handleRefreshReceipts(ref)}
           />
         ) : (
           <PartnerOpsPanel

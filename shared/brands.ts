@@ -10,8 +10,8 @@
  * ZERO direct database access).
  */
 
-import { PARTNER_A_CONFIG } from "../partners/partner_a/config";
-import { PARTNER_B_CONFIG } from "../partners/partner_b/config";
+import { PARTNER_A_CONFIG } from "../partners/partner_a/config.ts";
+import { PARTNER_B_CONFIG } from "../partners/partner_b/config.ts";
 
 export type PartnerBrandKey = "partner_a" | "partner_b";
 

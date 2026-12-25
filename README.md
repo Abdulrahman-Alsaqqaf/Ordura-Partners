@@ -1,120 +1,103 @@
-# Ordura-Partners — Delivery Partner Simulator Apps (`Partner A` & `Partner B`)
+# Ordura-Partners — External Delivery Partner Apps (`Partner A` & `Partner B`)
 
-مستودع مستقل يضم تطبيقَي محاكاة شركات التوصيل لمنصة **ORDURA** (**Partner A — «وصّلي التجريبي»** و**Partner B — «سفرة عدن التجريبي»**) بقاعدة برمجية مشتركة واحدة (`Single Codebase`) وإعدادات وهوية وشعارات وألوان وعناوين `API` مفصولة لكل شريك.
+مستودع مستقل يضم تطبيقَي محاكاة شركات التوصيل لمنصة **ORDURA** (**Partner A — «وصّلي التجريبي»** و**Partner B — «سفرة عدن التجريبي»**) بقاعدة برمجية مشتركة واحدة (`Single Codebase`) وإعدادات وهوية وشعارات وألوان وعناوين `API` مفصولة لكل شريك، مع ربط فعلي عبر عقود **ORDURA HTTP API `v2.3.0`** (صفر اتصال مباشر بقاعدة البيانات).
 
 > [!NOTE]
-> **إخلاء مسؤولية واضح:** التطبيقان مخصّصان لمحاكاة التكامل ثنائي الاتجاه مع منصة ORDURA عبر **HTTP APIs فقط** (دون أي اتصال مباشر بقاعدة بيانات ORDURA)، ولا يمثلان شركتَي توصيل تجاريتين قائمتين أو عقد API رسمياً مع أي طرف خارجي.
+> **إخلاء مسؤولية واضح:** التطبيقان مخصّصان لمحاكاة واختبار التكامل ثنائي الاتجاه مع منصة ORDURA عبر **HTTP APIs فقط**، ولا يمثلان شركتَي توصيل تجاريتين قائمتين أو عقد API رسمياً مع أي طرف خارجي.
 
 ---
 
-## 1. الهيكل المعماري للمستودع
+## 1. الهيكل المعماري
 
 ```text
 Ordura-Partners/
-├── partners/                      # إعدادات وهوية كل شريك مفصولة بالكامل
-│   ├── partner_a/
-│   │   ├── config.ts              # الاسم، sourceCode، الألوان، مسار الشعار، القدرات، وAPI URL
-│   │   ├── theme.css              # لوحة ألوان Partner A (زمردي/مرجاني)
-│   │   └── logo.svg               # شعار Partner A المستقل
-│   ├── partner_b/
-│   │   ├── config.ts              # الاسم، sourceCode، الألوان، مسار الشعار، القدرات، وAPI URL
-│   │   ├── theme.css              # لوحة ألوان Partner B (عنابي/زعفراني)
-│   │   └── logo.svg               # شعار Partner B المستقل
-│   └── partner_configs.test.ts    # اختبارات فصل إعدادات وعناوين API الشريكين
-├── shared/                        # نماذج البيانات المشتركة والأسعار والبذور
-│   ├── brands.ts                  # السجل الموحّد لإعدادات الشركاء ومحلل API URL لكل شريك
-│   ├── models.ts
-│   ├── pricing.ts                 # حسابات بالريال اليمني دون كسور عائمة
-│   └── seed_catalog.ts            # بذور مطاعم وأصناف يمنية مطابقة لمعرّفات ORDURA التجريبية
-├── bff/                           # خادم محاكاة BFF (توقيع وWebhooks خادمية فقط)
-│   ├── ordura_payload_builders.ts # حمولات mock_partner_a (UTC) وmock_partner_b (Asia/Aden)
-│   ├── ordura_signer.ts           # توقيع ORDURA-DEV-AUTH-v1 خادمياً (خارج المتصفح)
-│   ├── partner_sim_store.ts       # حالة المحاكاة وإعادة المحاولة الآمنة (IDM-5)
+├── partners/
+│   ├── partner_a/               # config.ts · theme.css · logo.svg (وصّلي التجريبي)
+│   ├── partner_b/               # config.ts · theme.css · logo.svg (سفرة عدن التجريبي)
+│   └── partner_configs.test.ts  # اختبارات فصل الهوية وروابط API لكل شريك
+├── shared/                      # brands.ts · models.ts · pricing.ts · seed_catalog.ts
+├── bff/                         # خادم Node.js 24 أصلي (بدون loaders خارجية)
+│   ├── ordura_payload_builders.ts
+│   ├── ordura_signer.ts         # توقيع ORDURA-DEV-AUTH-v1 خادمياً فقط
+│   ├── partner_sim_store.ts     # Fail-closed live mode + demo mode + Receipt polling
+│   ├── server.ts                # /api/sim/* + CORS allowlist + fail-closed /sync/*
 │   ├── partner_sim.test.ts
-│   └── server.ts                  # خادم HTTP (`/api/sim/:brand/*`)
-├── web/                           # واجهة React + TypeScript + Vite RTL المشتركة
-│   ├── api/partner_api_client.ts  # عميل API-only يدعم رابط API مستقل لكل شريك
-│   ├── components/                # المكوّنات المشتركة + PartnerLogo
-│   ├── styles/partner_theme.css   # يستورد ملفي ألوان الشريكين المعزولين
-│   ├── app.tsx
-│   ├── main.tsx
-│   └── partner_app.test.tsx
-├── scripts/
-│   └── build_brand.mjs            # بناء معزول لكل شريك (`dist/partner_a` و`dist/partner_b`)
-├── .github/workflows/ci.yml       # تحقق تلقائي (Node 24 LTS: typecheck, test, both builds)
-├── .env.example                   # قالب متغيرات البيئة (بدون أي أسرار)
-├── .gitattributes                 # توحيد نهايات الأسطر LF
-├── .gitignore
+│   └── partner_integration.test.ts # اختبارات التكامل الكامل (نجاح/فشل/تكرار/عزل/Node 24)
+├── web/                         # React + TypeScript + Vite RTL المشتركة
+│   ├── api/partner_api_client.ts
+│   ├── components/              # PartnerLogo · PartnerHeader · OrderTracker · ...
+│   └── styles/partner_theme.css
+├── scripts/build_brand.mjs      # بناء معزول لكل علامة (dist/partner_a وdist/partner_b)
+├── .github/workflows/ci.yml     # CI على Node.js 24 LTS
+├── .env.example                 # قالب المتغيرات (دون أي أسرار)
 └── package.json
 ```
 
 ---
 
-## 2. فصل إعدادات الشركاء
+## 2. التكامل الفعلي مع ORDURA Backend (`API Contract v2.3.0`)
 
-| الإعداد | Partner A (`وصّلي التجريبي`) | Partner B (`سفرة عدن التجريبي`) |
+### المسارات الفعلية المعتمدة والمرتبطة (دون اختراع أي endpoint جديد)
+1. **`POST /api/v1/ingest/mock_partner_a`** و**`POST /api/v1/ingest/mock_partner_b`**
+   - توقيع **`ORDURA-DEV-AUTH-v1`** (HMAC-SHA256 ببادئة طول بايتية مطابقة حرفياً لـ `backend/app/services/intake_service.py`).
+   - يمرّر Partner A حمولة متداخلة بتوقيت `UTC` مع `revision_seq` في `ORDER_UPSERT` و`STATUS_CHANGE`.
+   - يمرّر Partner B حمولة مسطّحة بتوقيت `Asia/Aden` (`UTC+03:00` مطابق لإزاحة `Asia/Riyadh` في `ordura_dev`) مع `notice_id` اختياري.
+   - حماية `IDM-5`: ثبات `X-Ordura-Delivery-Id` ونفس بايتات الحمولة عند إعادة المحاولة الآمنة (`429`/`503`).
+2. **`GET /api/v1/ingest/events/{raw_event_id}`**
+   - طلب `GET` موقّع بجسم فارغ `b""` يقرأ الحقول الثمانية المعتمدة (`ReceiptResponse`) مع عزل `Cross-Tenant` و`Cross-Integration` (`404`).
+   - متاح عبر `POST /api/sim/:brand/orders/:orderRef/receipts/refresh` وزر **«تحديث الإيصالات من ORDURA»** في الواجهة.
+
+### النواقص الموثّقة في عقد ORDURA `v2.3.0` (لا توجد Endpoints لها حالياً)
+1. **قراءة الكتالوج والأسعار والتوفر للشركاء:** مسارات `/api/v1/catalog/*` تتطلب `Bearer JWT` لمستخدم مطعم ولا تتضمن `base_price` أو `description` أو `is_available` أو `promotions`.
+2. **قراءة حالة الطلب القانونية للشركاء:** مسارات `/api/v1/orders/*` تتطلب `Bearer JWT` لمستخدم مطعم؛ المتاح للشريك هو إيصال الاستيعاب `derived_state` فقط عبر `/api/v1/ingest/events/{raw_event_id}`.
+3. **المزامنة الصادرة (`ORDURA → Partner`):** غير مبنية في Backend `v2.3.0` (تنتظر قرار `ADR-007` و`Migration 007` و`v2.4.0`).
+4. **بروتوكول التوقيع الإنتاجي (`OD-07`):** المتاح حالياً `ORDURA-DEV-AUTH-v1` (بيئتا `development` و`testing` فقط)؛ الإنتاج يفشل مغلقاً لحين اعتماد `OD-07`.
+
+---
+
+## 3. أوضاع التشغيل (`Live` مقابل `Demo` الاختياري)
+
+| المتغير | القيمة | السلوك |
 |---|---|---|
-| ملف الإعدادات | `partners/partner_a/config.ts` | `partners/partner_b/config.ts` |
-| ملف الألوان | `partners/partner_a/theme.css` (`#064e3b` / `#047857`) | `partners/partner_b/theme.css` (`#581228` / `#9f1239`) |
-| ملف الشعار | `partners/partner_a/logo.svg` | `partners/partner_b/logo.svg` |
-| متغير رابط `API` المستقل | `VITE_PARTNER_A_API_URL` | `VITE_PARTNER_B_API_URL` |
-| مسار استقبال ORDURA | `/api/v1/ingest/mock_partner_a` | `/api/v1/ingest/mock_partner_b` |
-| صيغة الحمولة | `Nested Rich Envelope · UTC · revision_seq` | `Flat Local-Time Ticket · Asia/Aden` |
+| `PARTNER_BFF_MODE` | `live` | **Fail-Closed:** يرسل فعلياً إلى `ORDURA_API_BASE_URL`؛ يرفض الإرسال (`503`) إذا غابت الأسرار أو الرابط ولا يعيد `202` وهمية. يرفض `/sync/*` بـ `401` إذا لم يُضبط `PARTNER_SYNC_SHARED_TOKEN`. |
+| `PARTNER_BFF_MODE` | `demo` | وضع محاكاة مستقل اختياري عند غياب خادم ORDURA. |
+| `VITE_PARTNER_DATA_MODE` | `bff` | **Strict:** يتصل حصراً بالـ BFF ويعرض الأخطاء الحقيقية دون أي fallback وهمي. |
+| `VITE_PARTNER_DATA_MODE` | `local` | وضع تجريبي اختياري داخل المتصفح فقط. |
+
+### مطابقة `store_id` مع بذرة التطوير المحلية `ordura_dev`
+عند الربط الحي مع `ordura_dev @ 127.0.0.1:5432` المزروعة عبر `scripts/seed_dev_database.py`، اضبط في `.env.local`:
+
+```env
+PARTNER_BFF_MODE=live
+ORDURA_API_BASE_URL=http://127.0.0.1:8000
+PARTNER_A_STORE_ALPHA_MAIN=MOCK-A-STORE-101
+PARTNER_A_STORE_ALPHA_NORTH=MOCK-A-STORE-102
+PARTNER_A_STORE_BETA_CENTRAL=MOCK-A-STORE-909
+PARTNER_B_STORE_ALPHA_MAIN=MOCK-B-OUTLET-202
+```
+
+> يجب أن تطابق `PARTNER_*_SENDER_ID` و`PARTNER_*_DEV_SECRET` القيم المضبوطة في `DEV_MOCK_PARTNER_CREDENTIALS_JSON` داخل خادم ORDURA (`ALLOW_DEV_MOCK_PARTNER_AUTH=true` في `development` فقط).
 
 ---
 
-## 3. التكامل مع منصة ORDURA (`API-Only` — صفر اتصال بقاعدة البيانات)
-
-1. **مسار الطلب الوارد (`Partner App → BFF → ORDURA API`):**
-   - يتواصل المتصفح مع `BFF` فقط (عبر `VITE_PARTNER_A_API_URL` / `VITE_PARTNER_B_API_URL` أو `/api/sim`) دون أي أسرار توقيع في المتصفح.
-   - يوقّع `bff/ordura_signer.ts` الطلبات بـ `ORDURA-DEV-AUTH-v1` (HMAC-SHA256) ويرسلها عبر HTTP إلى `ORDURA_API_BASE_URL` (`/api/v1/ingest/mock_partner_a` و`/api/v1/ingest/mock_partner_b`) مع ثبات `X-Ordura-Delivery-Id` (`IDM-5`).
-2. **مسار استقبال المزامنة (`ORDURA Sync → Partner BFF`):**
-   - نقاط استقبال محمية بـ `X-Partner-Sync-Token`:
-     - `POST /api/sim/:brand/sync/catalog`
-     - `POST /api/sim/:brand/sync/promotions`
-     - `GET /api/sim/:brand/sync/reconcile?tenant_id=...`
-     - `GET /api/sim/:brand/sync/status`
-   - تحمي التكرار عبر `idempotencyKey` وتمنع الكتابة بحالة أقدم عبر `syncVersion`.
-   - مثال التحقق: عرض خصم `20%` على «برمة لحم بلدي» لـ Partner A فقط يغيّر سعره إلى `4,400 ر.ي` بينما يبقى سعر Partner B عند `5,500 ر.ي`، وعند انتهاء العرض يعود Partner A إلى `5,500 ر.ي`.
-3. **الأمان:** لا يحتوي هذا المستودع على أي اتصال بقاعدة بيانات PostgreSQL أو أسرار حقيقية؛ انسخ `.env.example` إلى `.env.local` ولا تلتزم بملفات `.env`.
-
----
-
-## 4. التشغيل والتطوير والاختبار
-
-يتطلب **Node.js >= 22.12.0** (المعتمد في CI: **Node.js 24 LTS**).
+## 4. التشغيل والاختبار والبناء (Node.js 24 LTS)
 
 ```powershell
 # تثبيت الاعتماديات
 npm ci
 
-# إعداد متغيرات البيئة المحلية (اختياري للربط الحي مع ORDURA)
+# إعداد البيئة المحلية
 Copy-Item .env.example .env.local
 
-# التحقق من الأنواع والاختبارات
+# تشغيل الـ BFF مباشرةً على Node.js 24 (بدون loaders إضافية)
+npm run dev:bff               # http://127.0.0.1:8100
+
+# تشغيل تطبيقي الشريكين
+npm run dev:web:partner-a     # http://localhost:5174
+npm run dev:web:partner-b     # http://localhost:5175
+
+# الفحوصات والاختبارات والبناء
 npm run typecheck
 npm test
-
-# تشغيل التطبيقين محلياً
-npm run dev:web:partner-a   # http://localhost:5174
-npm run dev:web:partner-b   # http://localhost:5175
-
-# تشغيل خادم المحاكاة BFF (خادمي فقط)
-npm run dev:bff             # http://127.0.0.1:8100
-
-# بناء معزول لكل علامة (يُنتج dist/partner_a وdist/partner_b)
-npm run build:partner-a
-npm run build:partner-b
-npm run build:all
-```
-
----
-
-## 5. الرفع إلى GitHub باسم `Ordura-Partners`
-
-بعد إنشاء مستودع فارغ على GitHub باسم `Abdulrahman-Alsaqqaf/Ordura-Partners`:
-
-```powershell
-git remote add origin https://github.com/Abdulrahman-Alsaqqaf/Ordura-Partners.git
-git push -u origin main
+npm run build:all             # يُنتج dist/partner_a وdist/partner_b
 ```

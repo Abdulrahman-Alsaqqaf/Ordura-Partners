@@ -1,9 +1,9 @@
-import type { CanonicalOrderStatus, PartnerOrderRecord } from "../shared/models";
+import type { CanonicalOrderStatus, PartnerOrderRecord } from "../shared/models.ts";
 import {
   PARTNER_A_STATUS_BY_CANONICAL,
   PARTNER_B_STATUS_BY_CANONICAL,
-} from "../shared/models";
-import { format_minor_to_decimal_3 } from "../shared/pricing";
+} from "../shared/models.ts";
+import { format_minor_to_decimal_3 } from "../shared/pricing.ts";
 
 /**
  * Exact ORDURA partner payload builders matching:
@@ -107,6 +107,7 @@ export function build_partner_a_status_change_payload(params: {
     },
     order: {
       order_ref: order.orderRef,
+      revision_seq: order.revisionSeq,
       status: order.sourceStatusRaw,
       ...(isCancelled
         ? {

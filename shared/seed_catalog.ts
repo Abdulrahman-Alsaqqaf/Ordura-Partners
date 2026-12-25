@@ -20,7 +20,16 @@ export const SHARED_ORDURA_IDS = {
   itemShibamPizza: "77777777-7777-4777-8777-777777777705",
 } as const;
 
-export function create_seed_restaurants(brand: PartnerBrandKey): PartnerRestaurant[] {
+export interface PartnerStoreIdOverrides {
+  readonly alphaMain?: string;
+  readonly alphaNorth?: string;
+  readonly betaCentral?: string;
+}
+
+export function create_seed_restaurants(
+  brand: PartnerBrandKey,
+  storeIdOverrides?: PartnerStoreIdOverrides,
+): PartnerRestaurant[] {
   const isPartnerA = brand === "partner_a";
   return [
     {
@@ -36,7 +45,9 @@ export function create_seed_restaurants(brand: PartnerBrandKey): PartnerRestaura
           branchNameAr: "فرع حدة — صنعاء",
           cityAr: "صنعاء",
           districtAr: "حي حدة",
-          externalStoreId: isPartnerA ? "STORE-ALP-A-01" : "STORE-ALP-B-01",
+          externalStoreId:
+            storeIdOverrides?.alphaMain?.trim() ||
+            (isPartnerA ? "STORE-ALP-A-01" : "STORE-ALP-B-01"),
           isActive: true,
         },
         {
@@ -45,7 +56,9 @@ export function create_seed_restaurants(brand: PartnerBrandKey): PartnerRestaura
           branchNameAr: "فرع جمال — تعز",
           cityAr: "تعز",
           districtAr: "شارع جمال",
-          externalStoreId: isPartnerA ? "STORE-ALP-A-02" : "STORE-ALP-B-02",
+          externalStoreId:
+            storeIdOverrides?.alphaNorth?.trim() ||
+            (isPartnerA ? "STORE-ALP-A-02" : "STORE-ALP-B-02"),
           isActive: false,
         },
       ],
@@ -63,7 +76,9 @@ export function create_seed_restaurants(brand: PartnerBrandKey): PartnerRestaura
           branchNameAr: "فرع كريتر — عدن",
           cityAr: "عدن",
           districtAr: "كريتر",
-          externalStoreId: isPartnerA ? "STORE-BET-A-01" : "STORE-BET-B-01",
+          externalStoreId:
+            storeIdOverrides?.betaCentral?.trim() ||
+            (isPartnerA ? "STORE-BET-A-01" : "STORE-BET-B-01"),
           isActive: true,
         },
       ],

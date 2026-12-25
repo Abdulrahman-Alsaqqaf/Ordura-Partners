@@ -15,6 +15,7 @@ interface OrderTrackerProps {
   readonly onCancelOrder: (orderRef: string) => void;
   readonly onReplayDuplicate: (orderRef: string, deliveryId: string) => void;
   readonly onRetryDelivery: (orderRef: string, deliveryId: string) => void;
+  readonly onRefreshReceipts?: (orderRef: string) => void;
 }
 
 const CANONICAL_AR_LABELS: Readonly<Record<CanonicalOrderStatus, string>> = {
@@ -46,6 +47,7 @@ export function OrderTracker({
   onCancelOrder,
   onReplayDuplicate,
   onRetryDelivery,
+  onRefreshReceipts,
 }: OrderTrackerProps) {
   if (orders.length === 0) {
     return (
@@ -200,6 +202,18 @@ export function OrderTracker({
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>إعادة الإرسال الآمن</span>
                   </button>
+                  {onRefreshReceipts && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => onRefreshReceipts(order.orderRef)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold hover:bg-black/5 disabled:opacity-50"
+                      style={{ borderColor: "var(--p-border)" }}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>تحديث الإيصالات من ORDURA</span>
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -237,6 +251,11 @@ export function OrderTracker({
                       <td className="px-3 py-2 font-semibold">
                         {dlv.state}
                         {dlv.orduraDerivedState ? ` (${dlv.orduraDerivedState})` : ""}
+                        {dlv.lastError && (
+                          <span className="mt-0.5 block font-mono text-[10px] font-normal text-rose-700">
+                            {dlv.lastError}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2 tabular-nums">{dlv.attempts}</td>
                       <td className="px-3 py-2 font-mono">{dlv.httpStatus ?? "—"}</td>

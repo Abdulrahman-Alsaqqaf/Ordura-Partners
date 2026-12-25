@@ -148,6 +148,10 @@ export interface WebhookDeliveryLogEntry {
   readonly httpStatus: number | null;
   readonly orduraRawEventId: string | null;
   readonly orduraDerivedState: string | null;
+  readonly orduraFinalReason?: string | null;
+  readonly orduraSucceededJobsCount?: number | null;
+  readonly orduraRejectedJobsCount?: number | null;
+  readonly orduraCancelledJobsCount?: number | null;
   readonly lastError: string | null;
   readonly isDuplicateReplay: boolean;
   readonly updatedAtIso: string;

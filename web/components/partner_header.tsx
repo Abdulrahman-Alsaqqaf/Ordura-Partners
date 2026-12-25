@@ -17,6 +17,7 @@ export type PartnerTabKey = "menu" | "orders" | "ops";
 interface PartnerHeaderProps {
   readonly brand: PartnerBrandConfig;
   readonly clientMode: PartnerClientMode;
+  readonly bffMode?: "live" | "demo";
   readonly activeTab: PartnerTabKey;
   readonly onSelectTab: (tab: PartnerTabKey) => void;
   readonly allowBrandSwitch: boolean;
@@ -30,6 +31,7 @@ interface PartnerHeaderProps {
 export function PartnerHeader({
   brand,
   clientMode,
+  bffMode,
   activeTab,
   onSelectTab,
   allowBrandSwitch,
@@ -64,8 +66,10 @@ export function PartnerHeader({
           </span>
           <span className="rounded-full bg-white/75 px-2.5 py-0.5 text-[11px] font-semibold">
             {clientMode === "bff"
-              ? "متصل بـ Partner BFF (توقيع ORDURA خادمي)"
-              : "وضع المحاكاة المحلي في المتصفح"}
+              ? bffMode === "live"
+                ? "متصل فعلياً بـ ORDURA عبر Partner BFF (توقيع خادمي)"
+                : "متصل بـ Partner BFF (وضع Demo — غير مربوط بـ Backend حي)"
+              : "وضع المحاكاة المحلي في المتصفح (Demo)"}
           </span>
         </div>
       </div>

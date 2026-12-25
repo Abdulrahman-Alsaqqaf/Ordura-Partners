@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { PARTNER_BRANDS, type PartnerBrandKey } from "../shared/brands";
+import { PARTNER_BRANDS, type PartnerBrandKey } from "../shared/brands.ts";
 import type {
   CanonicalOrderStatus,
   CartSelection,
@@ -11,21 +11,35 @@ import type {
   PartnerRestaurant,
   PromotionSyncPayload,
   WebhookDeliveryLogEntry,
-} from "../shared/models";
-import { compute_cart_totals } from "../shared/pricing";
+} from "../shared/models.ts";
+import { compute_cart_totals } from "../shared/pricing.ts";
 import {
   create_seed_catalog,
   create_seed_promotions,
   create_seed_restaurants,
-} from "../shared/seed_catalog";
+  type PartnerStoreIdOverrides,
+} from "../shared/seed_catalog.ts";
 import {
   build_partner_a_order_upsert_payload,
   build_partner_a_status_change_payload,
   build_partner_b_ticket_state_payload,
   build_partner_b_ticket_upsert_payload,
   map_status_for_partner,
-} from "./ordura_payload_builders";
-import type { WebhookSigner } from "./ordura_signer";
+} from "./ordura_payload_builders.ts";
+import type { WebhookSigner } from "./ordura_signer.ts";
+
+export type PartnerBffMode = "live" | "demo";
+
+export interface ReceiptFetchResult {
+  readonly ok: boolean;
+  readonly httpStatus?: number;
+  readonly derivedState: string | null;
+  readonly finalReason?: string | null;
+  readonly succeededJobsCount?: number | null;
+  readonly rejectedJobsCount?: number | null;
+  readonly cancelledJobsCount?: number | null;
+  readonly errorMessage?: string | null;
+}
 
 export interface OutboundDeliveryTransport {
   send_webhook(params: {
@@ -43,10 +57,7 @@ export interface OutboundDeliveryTransport {
   fetch_receipt?(params: {
     readonly brand: PartnerBrandKey;
     readonly rawEventId: string;
-  }): Promise<{
-    readonly ok: boolean;
-    readonly derivedState: string | null;
-  }>;
+  }): Promise<ReceiptFetchResult>;
 }
 
 export interface StoredOutboxAttempt {
@@ -86,17 +97,24 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
   private readonly signers: Partial<Record<PartnerBrandKey, WebhookSigner>>;
   private readonly fetchImpl: typeof fetch;
   private readonly nowEpochSec: () => number;
+  private readonly mode: PartnerBffMode;
 
   constructor(config: {
     readonly baseUrl: string;
     readonly signers: Partial<Record<PartnerBrandKey, WebhookSigner>>;
+    readonly mode?: PartnerBffMode;
     readonly fetchImpl?: typeof fetch;
     readonly nowEpochSec?: () => number;
   }) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
     this.signers = config.signers;
+    this.mode = config.mode ?? "live";
     this.fetchImpl = config.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.nowEpochSec = config.nowEpochSec ?? (() => Math.floor(Date.now() / 1000));
+  }
+
+  has_signer(brand: PartnerBrandKey): boolean {
+    return Boolean(this.signers[brand]);
   }
 
   async send_webhook(params: {
@@ -105,15 +123,41 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
     readonly deliveryId: string;
     readonly rawBody: Buffer;
   }) {
+    if (!this.baseUrl) {
+      return this.mode === "demo"
+        ? {
+            ok: true,
+            httpStatus: 202,
+            rawEventId: null,
+            retryAfterSeconds: null,
+            errorMessage: "OFFLINE_SIMULATED_NO_SIGNER",
+          }
+        : {
+            ok: false,
+            httpStatus: 503,
+            rawEventId: null,
+            retryAfterSeconds: null,
+            errorMessage: "LIVE_CONFIG_MISSING_ORDURA_URL",
+          };
+    }
+
     const signer = this.signers[params.brand];
     if (!signer) {
-      return {
-        ok: true,
-        httpStatus: 202,
-        rawEventId: null,
-        retryAfterSeconds: null,
-        errorMessage: "OFFLINE_SIMULATED_NO_SIGNER",
-      };
+      return this.mode === "demo"
+        ? {
+            ok: true,
+            httpStatus: 202,
+            rawEventId: null,
+            retryAfterSeconds: null,
+            errorMessage: "OFFLINE_SIMULATED_NO_SIGNER",
+          }
+        : {
+            ok: false,
+            httpStatus: 503,
+            rawEventId: null,
+            retryAfterSeconds: null,
+            errorMessage: "LIVE_CONFIG_MISSING_SIGNER",
+          };
     }
 
     const headers = signer.sign_headers({
@@ -163,10 +207,16 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
     }
   }
 
-  async fetch_receipt(params: { readonly brand: PartnerBrandKey; readonly rawEventId: string }) {
+  async fetch_receipt(params: {
+    readonly brand: PartnerBrandKey;
+    readonly rawEventId: string;
+  }): Promise<ReceiptFetchResult> {
+    if (!this.baseUrl) {
+      return { ok: false, httpStatus: 503, derivedState: null, errorMessage: "MISSING_ORDURA_URL" };
+    }
     const signer = this.signers[params.brand];
     if (!signer) {
-      return { ok: false, derivedState: null };
+      return { ok: false, httpStatus: 503, derivedState: null, errorMessage: "MISSING_SIGNER" };
     }
     const path = `/api/v1/ingest/events/${params.rawEventId}`;
     const headers = signer.sign_headers({
@@ -181,16 +231,35 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
         method: "GET",
         headers,
       });
+      const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
       if (!response.ok) {
-        return { ok: false, derivedState: null };
+        return {
+          ok: false,
+          httpStatus: response.status,
+          derivedState: null,
+          errorMessage:
+            typeof body.reason_code === "string" ? body.reason_code : `HTTP_${response.status}`,
+        };
       }
-      const body = (await response.json()) as Record<string, unknown>;
       return {
         ok: true,
+        httpStatus: response.status,
         derivedState: typeof body.derived_state === "string" ? body.derived_state : null,
+        finalReason: typeof body.final_reason === "string" ? body.final_reason : null,
+        succeededJobsCount:
+          typeof body.succeeded_jobs_count === "number" ? body.succeeded_jobs_count : null,
+        rejectedJobsCount:
+          typeof body.rejected_jobs_count === "number" ? body.rejected_jobs_count : null,
+        cancelledJobsCount:
+          typeof body.cancelled_jobs_count === "number" ? body.cancelled_jobs_count : null,
       };
-    } catch {
-      return { ok: false, derivedState: null };
+    } catch (err) {
+      return {
+        ok: false,
+        httpStatus: 503,
+        derivedState: null,
+        errorMessage: err instanceof Error ? err.message : "NETWORK_ERROR",
+      };
     }
   }
 }
@@ -204,31 +273,59 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
  *   duplicate delivery testing.
  */
 export class PartnerSimulatorStore {
+  readonly mode: PartnerBffMode;
   private readonly states: Record<PartnerBrandKey, PartnerState>;
   private readonly transport: OutboundDeliveryTransport | null;
   private readonly nowFn: () => Date;
   private readonly maxAutoRetries: number;
   private readonly sleepFn: (ms: number) => Promise<void>;
+  private readonly configuredSigners: Readonly<Record<PartnerBrandKey, boolean>>;
 
   constructor(options?: {
     readonly transport?: OutboundDeliveryTransport | null;
+    readonly mode?: PartnerBffMode;
+    readonly configuredSigners?: Partial<Record<PartnerBrandKey, boolean>>;
+    readonly storeIdOverrides?: Partial<Record<PartnerBrandKey, PartnerStoreIdOverrides>>;
     readonly nowFn?: () => Date;
     readonly maxAutoRetries?: number;
     readonly sleepFn?: (ms: number) => Promise<void>;
   }) {
     this.transport = options?.transport ?? null;
+    this.mode = options?.mode ?? (this.transport ? "live" : "demo");
+    this.configuredSigners = {
+      partner_a:
+        options?.configuredSigners?.partner_a ??
+        (this.transport instanceof HttpOrduraDeliveryTransport
+          ? this.transport.has_signer("partner_a")
+          : Boolean(this.transport)),
+      partner_b:
+        options?.configuredSigners?.partner_b ??
+        (this.transport instanceof HttpOrduraDeliveryTransport
+          ? this.transport.has_signer("partner_b")
+          : Boolean(this.transport)),
+    };
     this.nowFn = options?.nowFn ?? (() => new Date());
     this.maxAutoRetries = options?.maxAutoRetries ?? 3;
     this.sleepFn = options?.sleepFn ?? (() => Promise.resolve());
     this.states = {
-      partner_a: this.create_initial_state("partner_a"),
-      partner_b: this.create_initial_state("partner_b"),
+      partner_a: this.create_initial_state("partner_a", options?.storeIdOverrides?.partner_a),
+      partner_b: this.create_initial_state("partner_b", options?.storeIdOverrides?.partner_b),
     };
   }
 
-  private create_initial_state(brand: PartnerBrandKey): PartnerState {
+  get_status_summary() {
     return {
-      restaurants: create_seed_restaurants(brand),
+      mode: this.mode,
+      orduraConfigured: this.configuredSigners,
+    };
+  }
+
+  private create_initial_state(
+    brand: PartnerBrandKey,
+    storeIdOverrides?: PartnerStoreIdOverrides,
+  ): PartnerState {
+    return {
+      restaurants: create_seed_restaurants(brand, storeIdOverrides),
       catalogByTenant: create_seed_catalog(brand),
       promotionsByTenant: create_seed_promotions(),
       ordersByRef: new Map(),
@@ -670,6 +767,69 @@ export class PartnerSimulatorStore {
     return updatedOrder;
   }
 
+  /**
+   * Re-polls `GET /api/v1/ingest/events/{raw_event_id}` for every persisted ORDURA delivery
+   * belonging to `orderRef` so partners can observe worker settlement transitions (`RECEIVED` -> `SETTLED`/`REJECTED`).
+   */
+  async refresh_order_receipts(
+    brand: PartnerBrandKey,
+    orderRef: string,
+  ): Promise<PartnerOrderRecord> {
+    const state = this.states[brand];
+    const order = state.ordersByRef.get(orderRef);
+    if (!order) {
+      throw new Error(`الطلب غير موجود: ${orderRef}`);
+    }
+    if (!this.transport?.fetch_receipt) {
+      return order;
+    }
+
+    const updatedDeliveries: WebhookDeliveryLogEntry[] = [];
+    for (const dlv of order.deliveries) {
+      if (!dlv.orduraRawEventId || dlv.orduraRawEventId.startsWith("sim-")) {
+        updatedDeliveries.push(dlv);
+        continue;
+      }
+      const receipt = await this.transport.fetch_receipt({
+        brand,
+        rawEventId: dlv.orduraRawEventId,
+      });
+      if (!receipt.ok) {
+        updatedDeliveries.push({
+          ...dlv,
+          lastError: receipt.errorMessage ?? dlv.lastError,
+          updatedAtIso: this.nowFn().toISOString(),
+        });
+        continue;
+      }
+      const derived = receipt.derivedState ?? dlv.orduraDerivedState;
+      const mappedState: WebhookDeliveryLogEntry["state"] =
+        derived === "SETTLED"
+          ? "SETTLED"
+          : derived === "REJECTED" || derived === "FAILED"
+            ? "FAILED"
+            : "ACCEPTED";
+      updatedDeliveries.push({
+        ...dlv,
+        state: mappedState,
+        orduraDerivedState: derived,
+        orduraFinalReason: receipt.finalReason ?? null,
+        orduraSucceededJobsCount: receipt.succeededJobsCount ?? null,
+        orduraRejectedJobsCount: receipt.rejectedJobsCount ?? null,
+        orduraCancelledJobsCount: receipt.cancelledJobsCount ?? null,
+        lastError: receipt.finalReason ?? null,
+        updatedAtIso: this.nowFn().toISOString(),
+      });
+    }
+
+    const updatedOrder: PartnerOrderRecord = {
+      ...order,
+      deliveries: updatedDeliveries,
+    };
+    state.ordersByRef.set(orderRef, updatedOrder);
+    return updatedOrder;
+  }
+
   private async deliver_outbox_entry(
     entry: StoredOutboxAttempt,
     isDuplicateReplay: boolean,
@@ -677,6 +837,22 @@ export class PartnerSimulatorStore {
     const nowIso = this.nowFn().toISOString();
 
     if (!this.transport) {
+      if (this.mode === "live") {
+        return {
+          deliveryId: entry.deliveryId,
+          eventKind: entry.eventKind,
+          canonicalStatus: entry.canonicalStatus,
+          sourceStatusRaw: entry.sourceStatusRaw,
+          attempts: 1,
+          state: "FAILED",
+          httpStatus: 503,
+          orduraRawEventId: null,
+          orduraDerivedState: null,
+          lastError: "LIVE_CONFIG_MISSING_ORDURA_TRANSPORT",
+          isDuplicateReplay,
+          updatedAtIso: nowIso,
+        };
+      }
       return {
         deliveryId: entry.deliveryId,
         eventKind: entry.eventKind,
@@ -710,7 +886,7 @@ export class PartnerSimulatorStore {
       lastHttpStatus = result.httpStatus;
       rawEventId = result.rawEventId;
 
-      if (result.errorMessage === "OFFLINE_SIMULATED_NO_SIGNER") {
+      if (result.errorMessage === "OFFLINE_SIMULATED_NO_SIGNER" && this.mode === "demo") {
         return {
           deliveryId: entry.deliveryId,
           eventKind: entry.eventKind,
@@ -729,13 +905,23 @@ export class PartnerSimulatorStore {
 
       if (result.ok) {
         let derivedState: string | null = "RECEIVED";
+        let finalReason: string | null = null;
+        let succeededJobsCount: number | null = null;
+        let rejectedJobsCount: number | null = null;
+        let cancelledJobsCount: number | null = null;
         if (rawEventId && this.transport.fetch_receipt) {
           const receipt = await this.transport.fetch_receipt({
             brand: entry.brand,
             rawEventId,
           });
-          if (receipt.ok && receipt.derivedState) {
-            derivedState = receipt.derivedState;
+          if (receipt.ok) {
+            if (receipt.derivedState) {
+              derivedState = receipt.derivedState;
+            }
+            finalReason = receipt.finalReason ?? null;
+            succeededJobsCount = receipt.succeededJobsCount ?? null;
+            rejectedJobsCount = receipt.rejectedJobsCount ?? null;
+            cancelledJobsCount = receipt.cancelledJobsCount ?? null;
           }
         }
         return {
@@ -744,18 +930,28 @@ export class PartnerSimulatorStore {
           canonicalStatus: entry.canonicalStatus,
           sourceStatusRaw: entry.sourceStatusRaw,
           attempts,
-          state: derivedState === "SETTLED" ? "SETTLED" : "ACCEPTED",
+          state:
+            derivedState === "SETTLED"
+              ? "SETTLED"
+              : derivedState === "REJECTED" || derivedState === "FAILED"
+                ? "FAILED"
+                : "ACCEPTED",
           httpStatus: result.httpStatus,
           orduraRawEventId: rawEventId,
           orduraDerivedState: derivedState,
-          lastError: null,
+          orduraFinalReason: finalReason,
+          orduraSucceededJobsCount: succeededJobsCount,
+          orduraRejectedJobsCount: rejectedJobsCount,
+          orduraCancelledJobsCount: cancelledJobsCount,
+          lastError: finalReason,
           isDuplicateReplay,
           updatedAtIso: this.nowFn().toISOString(),
         };
       }
 
       lastError = result.errorMessage ?? `HTTP_${result.httpStatus}`;
-      const isRetryable = result.httpStatus === 429 || result.httpStatus >= 500;
+      const isNonRetryableConfig = lastError.startsWith("LIVE_CONFIG_MISSING_");
+      const isRetryable = !isNonRetryableConfig && (result.httpStatus === 429 || result.httpStatus >= 500);
       if (!isRetryable || attempts > this.maxAutoRetries) {
         return {
           deliveryId: entry.deliveryId,

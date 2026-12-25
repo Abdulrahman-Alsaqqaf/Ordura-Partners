@@ -10,7 +10,7 @@
     "dev:web": "vite",
     "dev:web:partner-a": "vite --port 5174",
     "dev:web:partner-b": "vite --port 5175",
-    "dev:bff": "node --experimental-strip-types ./bff/server.ts",
+    "dev:bff": "node ./bff/server.ts",
     "build": "tsc --noEmit && vite build",
     "build:partner-a": "node scripts/build_brand.mjs partner_a",
     "build:partner-b": "node scripts/build_brand.mjs partner_b",
