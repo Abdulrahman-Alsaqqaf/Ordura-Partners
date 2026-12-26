@@ -477,6 +477,9 @@ export class PgPartnerStore implements PartnerBffStore {
       items: items.map((item) => ({
         canonicalMenuItemId: item.canonicalMenuItemId,
         externalItemId: item.externalItemId,
+        imageUrl: item.imageUrl ?? null,
+        isPopular: Boolean(item.isPopular),
+        modifiersCount: item.modifiers.length,
         basePriceMinor: item.basePriceMinor,
         channelPriceMinor: item.channelPriceMinor,
         isPublished: item.isPublished,
@@ -1096,6 +1099,8 @@ export class PgPartnerStore implements PartnerBffStore {
           continue;
         }
 
+        const hasImageUrl = Object.prototype.hasOwnProperty.call(incoming, "imageUrl");
+        const hasIsPopular = Object.prototype.hasOwnProperty.call(incoming, "isPopular");
         await client.query(
           `INSERT INTO partner_catalog_items (
              brand_key, tenant_id, canonical_menu_item_id, internal_sku, external_item_id,
@@ -1107,16 +1112,16 @@ export class PgPartnerStore implements PartnerBffStore {
              internal_sku = EXCLUDED.internal_sku,
              external_item_id = EXCLUDED.external_item_id,
              name_ar = EXCLUDED.name_ar,
-             description_ar = COALESCE(EXCLUDED.description_ar, partner_catalog_items.description_ar),
+             description_ar = EXCLUDED.description_ar,
              category_ar = EXCLUDED.category_ar,
-             image_url = COALESCE(EXCLUDED.image_url, partner_catalog_items.image_url),
-             is_popular = (partner_catalog_items.is_popular OR EXCLUDED.is_popular),
+             image_url = CASE WHEN $18::boolean THEN EXCLUDED.image_url ELSE partner_catalog_items.image_url END,
+             is_popular = CASE WHEN $19::boolean THEN EXCLUDED.is_popular ELSE partner_catalog_items.is_popular END,
              base_price_minor = EXCLUDED.base_price_minor,
              channel_price_minor = EXCLUDED.channel_price_minor,
              is_published = EXCLUDED.is_published,
              is_available = EXCLUDED.is_available,
              branch_ids_json = EXCLUDED.branch_ids_json,
-             modifiers_json = CASE WHEN jsonb_array_length(EXCLUDED.modifiers_json) > 0 THEN EXCLUDED.modifiers_json ELSE partner_catalog_items.modifiers_json END,
+             modifiers_json = EXCLUDED.modifiers_json,
              sync_version = EXCLUDED.sync_version,
              updated_at = NOW()`,
           [
@@ -1137,6 +1142,8 @@ export class PgPartnerStore implements PartnerBffStore {
             JSON.stringify(incoming.branchIds),
             JSON.stringify(incoming.modifiers),
             incomingVersion,
+            hasImageUrl,
+            hasIsPopular,
           ],
         );
         await client.query(

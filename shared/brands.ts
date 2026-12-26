@@ -52,6 +52,7 @@ export interface PartnerLayoutConfig {
   readonly promoBannerTitleAr: string;
   readonly promoBannerSubtitleAr: string;
   readonly promoBannerCtaAr: string;
+  readonly promoBannerCtaAction: "restaurants" | "offers";
   readonly secondaryBannerTitleAr: string;
   readonly secondaryBannerSubtitleAr: string;
 }

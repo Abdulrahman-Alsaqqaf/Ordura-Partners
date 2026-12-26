@@ -31,6 +31,7 @@ export const PARTNER_B_CONFIG: PartnerBrandConfig = {
     promoBannerTitleAr: "اختيارات لقمة المميزة",
     promoBannerSubtitleAr: "تصفّح المطاعم حسب منطقتك وقارن أوقات التوصيل بكل سهولة",
     promoBannerCtaAr: "تصفّح المطاعم",
+    promoBannerCtaAction: "restaurants",
     secondaryBannerTitleAr: "طلب مريح ودفع عند الاستلام",
     secondaryBannerSubtitleAr: "احفظ عناوينك وتابع حالة طلبك مباشرةً من التحضير حتى التسليم",
   },

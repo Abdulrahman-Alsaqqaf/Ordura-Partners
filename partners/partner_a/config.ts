@@ -31,6 +31,7 @@ export const PARTNER_A_CONFIG: PartnerBrandConfig = {
     promoBannerTitleAr: "عروض وصّلي اليومية",
     promoBannerSubtitleAr: "توصيل سريع وخصومات يومية حصرية من أشهر المطابخ اليمنية",
     promoBannerCtaAr: "اكتشف العروض",
+    promoBannerCtaAction: "offers",
     secondaryBannerTitleAr: "وجبتك تصل ساخنة لباب بيتك",
     secondaryBannerSubtitleAr: "اطلب الآن وتابع تجهيز طلبك خطوةً بخطوة لحظياً",
   },

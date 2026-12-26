@@ -397,6 +397,9 @@ export class PartnerSimulatorStore implements PartnerBffStore {
     const items = this.get_catalog(brand, tenantId).map((item) => ({
       canonicalMenuItemId: item.canonicalMenuItemId,
       externalItemId: item.externalItemId,
+      imageUrl: item.imageUrl ?? null,
+      isPopular: Boolean(item.isPopular),
+      modifiersCount: item.modifiers.length,
       basePriceMinor: item.basePriceMinor,
       channelPriceMinor: item.channelPriceMinor,
       isPublished: item.isPublished,

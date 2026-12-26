@@ -150,8 +150,16 @@ export function HomeView({
         </div>
         <button
           type="button"
+          data-testid="promo-banner-cta"
           onClick={() => {
-            if (restaurants[0]) onOpenRestaurant(restaurants[0].tenantId);
+            if (brand.layout.promoBannerCtaAction === "offers" && promoOffers.length > 0) {
+              document.getElementById("offers-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              return;
+            }
+            setSearchQuery("");
+            setSelectedCategory("الكل");
+            setSortFilter("all");
+            document.getElementById("restaurants-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
           }}
           className="self-start rounded-2xl bg-white px-5 py-2.5 text-xs font-extrabold shadow-sm transition hover:bg-white/95 sm:self-center sm:text-sm"
           style={{ color: "var(--p-primary)" }}
@@ -217,7 +225,7 @@ export function HomeView({
       return null;
     }
     return (
-      <div key="offers" className="space-y-3">
+      <div key="offers" id="offers-section" className="scroll-mt-24 space-y-3">
         <div className="flex items-center gap-2">
           <Tag className="h-4 w-4" style={{ color: "var(--p-promo-badge)" }} aria-hidden="true" />
           <h2 className="text-base font-extrabold">عروض حصرية نشطة في {brand.nameAr}</h2>
@@ -362,7 +370,7 @@ export function HomeView({
   };
 
   const renderRestaurants = () => (
-    <div key="restaurants" className="space-y-3.5">
+    <div key="restaurants" id="restaurants-section" className="scroll-mt-24 space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-extrabold">
