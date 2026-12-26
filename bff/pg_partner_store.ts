@@ -15,6 +15,7 @@ import {
   type PartnerPromotion,
   type PartnerRestaurant,
   type PromotionSyncPayload,
+  type RestaurantSyncPayload,
   type WebhookDeliveryLogEntry,
 } from "../shared/models.ts";
 import { compute_cart_totals } from "../shared/pricing.ts";
@@ -62,6 +63,7 @@ interface OutboxRow {
   readonly delivery_id: string;
   readonly order_ref: string;
   readonly brand_key: PartnerBrandKey;
+  readonly tenant_id?: string;
   readonly path: string;
   readonly raw_body_utf8: string;
   readonly event_kind: "ORDER_UPSERT" | "STATUS_CHANGE";
@@ -295,7 +297,7 @@ export class PgPartnerStore implements PartnerBffStore {
                 is_demo_unofficial, promo_tag_ar, delivery_fee_minor, estimated_minutes
          FROM partner_restaurants
          WHERE brand_key = $1
-         ORDER BY tenant_id ASC`,
+         ORDER BY name_ar ASC`,
         [brand],
       ),
       pool.query(
@@ -934,6 +936,94 @@ export class PgPartnerStore implements PartnerBffStore {
   }
 
   // --- Atomic Inbound Sync Receivers (`ORDURA -> Partner`) ---
+  async apply_restaurant_sync(
+    brand: PartnerBrandKey,
+    payload: RestaurantSyncPayload,
+  ): Promise<{ readonly outcome: InboundSyncAuditEntry["outcome"] }> {
+    const r = payload.restaurant;
+    const client = await this.pools[brand].connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO partner_restaurants (
+           brand_key, tenant_id, name_ar, cuisine_ar, description_ar,
+           cover_image, logo_image, city_ar, area_ar, rating_demo,
+           rating_count_demo, is_open, is_demo_unofficial, promo_tag_ar,
+           delivery_fee_minor, estimated_minutes, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NOW())
+         ON CONFLICT (brand_key, tenant_id) DO UPDATE SET
+           name_ar = EXCLUDED.name_ar,
+           cuisine_ar = EXCLUDED.cuisine_ar,
+           description_ar = EXCLUDED.description_ar,
+           cover_image = COALESCE(EXCLUDED.cover_image, partner_restaurants.cover_image),
+           logo_image = COALESCE(EXCLUDED.logo_image, partner_restaurants.logo_image),
+           city_ar = COALESCE(EXCLUDED.city_ar, partner_restaurants.city_ar),
+           area_ar = COALESCE(EXCLUDED.area_ar, partner_restaurants.area_ar),
+           rating_demo = COALESCE(EXCLUDED.rating_demo, partner_restaurants.rating_demo),
+           rating_count_demo = COALESCE(EXCLUDED.rating_count_demo, partner_restaurants.rating_count_demo),
+           is_open = EXCLUDED.is_open,
+           is_demo_unofficial = EXCLUDED.is_demo_unofficial,
+           promo_tag_ar = EXCLUDED.promo_tag_ar,
+           delivery_fee_minor = EXCLUDED.delivery_fee_minor,
+           estimated_minutes = EXCLUDED.estimated_minutes,
+           updated_at = NOW()`,
+        [
+          brand,
+          r.tenantId,
+          r.nameAr,
+          r.cuisineAr,
+          r.descriptionAr ?? null,
+          r.coverImage ?? null,
+          r.logoImage ?? null,
+          r.cityAr ?? null,
+          r.areaAr ?? null,
+          r.ratingDemo ?? null,
+          r.ratingCountDemo ?? null,
+          r.isOpen ?? true,
+          r.isDemoUnofficial ?? false,
+          r.promoTagAr ?? null,
+          r.deliveryFeeMinor,
+          r.estimatedMinutes,
+        ],
+      );
+      for (const b of r.branches) {
+        await client.query(
+          `INSERT INTO partner_branches (
+             brand_key, branch_id, tenant_id, branch_code, branch_name_ar,
+             city_ar, district_ar, external_store_id, is_active, updated_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+           ON CONFLICT (brand_key, branch_id) DO UPDATE SET
+             tenant_id = EXCLUDED.tenant_id,
+             branch_code = EXCLUDED.branch_code,
+             branch_name_ar = EXCLUDED.branch_name_ar,
+             city_ar = EXCLUDED.city_ar,
+             district_ar = EXCLUDED.district_ar,
+             external_store_id = EXCLUDED.external_store_id,
+             is_active = EXCLUDED.is_active,
+             updated_at = NOW()`,
+          [
+            brand,
+            b.branchId,
+            r.tenantId,
+            b.branchCode,
+            b.branchNameAr,
+            b.cityAr,
+            b.districtAr,
+            b.externalStoreId,
+            b.isActive,
+          ],
+        );
+      }
+      await client.query("COMMIT");
+      return { outcome: "APPLIED" };
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
   async apply_catalog_sync(
     brand: PartnerBrandKey,
     payload: CatalogSyncPayload,
@@ -1392,6 +1482,7 @@ export class PgPartnerStore implements PartnerBffStore {
         delivery_id: deliveryId,
         order_ref: orderRef,
         brand_key: brand,
+        tenant_id: order.tenantId,
         path,
         raw_body_utf8: rawBodyUtf8,
         event_kind: "ORDER_UPSERT",
@@ -1546,6 +1637,7 @@ export class PgPartnerStore implements PartnerBffStore {
         delivery_id: deliveryId,
         order_ref: orderRef,
         brand_key: brand,
+        tenant_id: updatedBase.tenantId,
         path: `/api/v1/ingest/${PARTNER_BRANDS[brand].sourceCode}`,
         raw_body_utf8: JSON.stringify(payloadObj),
         event_kind: "STATUS_CHANGE",
@@ -1589,10 +1681,11 @@ export class PgPartnerStore implements PartnerBffStore {
     isDuplicateReplay: boolean,
   ): Promise<PartnerOrderRecord> {
     const outboxRes = await this.pools[brand].query(
-      `SELECT delivery_id, order_ref, brand_key, path, raw_body_utf8,
-              event_kind, canonical_status, source_status_raw
-       FROM partner_webhook_outbox
-       WHERE brand_key = $1 AND order_ref = $2 AND delivery_id = $3`,
+      `SELECT o.delivery_id, o.order_ref, o.brand_key, p.tenant_id, o.path, o.raw_body_utf8,
+              o.event_kind, o.canonical_status, o.source_status_raw
+       FROM partner_webhook_outbox o
+       JOIN partner_orders p ON p.order_ref = o.order_ref
+       WHERE o.brand_key = $1 AND o.order_ref = $2 AND o.delivery_id = $3`,
       [brand, orderRef, deliveryId],
     );
     const row = outboxRes.rows[0] as OutboxRow | undefined;
@@ -1630,7 +1723,11 @@ export class PgPartnerStore implements PartnerBffStore {
       if (!rawEventId || rawEventId.startsWith("sim-")) {
         continue;
       }
-      const receipt = await this.transport.fetch_receipt({ brand, rawEventId });
+      const receipt = await this.transport.fetch_receipt({
+        brand,
+        tenantId: order.tenantId,
+        rawEventId,
+      });
       const nowIso = this.nowFn().toISOString();
       if (!receipt.ok) {
         await pool.query(
@@ -1756,6 +1853,7 @@ export class PgPartnerStore implements PartnerBffStore {
       attempts += 1;
       const result = await this.transport.send_webhook({
         brand: entry.brand_key,
+        tenantId: entry.tenant_id,
         path: entry.path,
         deliveryId: entry.delivery_id,
         rawBody,
@@ -1789,6 +1887,7 @@ export class PgPartnerStore implements PartnerBffStore {
         if (rawEventId && this.transport.fetch_receipt) {
           const receipt = await this.transport.fetch_receipt({
             brand: entry.brand_key,
+            tenantId: entry.tenant_id,
             rawEventId,
           });
           if (receipt.ok) {

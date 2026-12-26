@@ -8,6 +8,7 @@ import type {
   OrduraOrderStatusSyncPayload,
   PartnerCustomerDTO,
   PromotionSyncPayload,
+  RestaurantSyncPayload,
 } from "../shared/models.ts";
 import { migrate_and_seed_partner_db } from "./db/migrate.ts";
 import { create_partner_pools_from_env, type PartnerPgPool } from "./db/pool_factory.ts";
@@ -494,6 +495,17 @@ export function create_partner_sim_server(options?: {
           return;
         }
 
+        if (method === "POST" && subPath === "/sync/restaurant") {
+          if (!store.apply_restaurant_sync) {
+            send_json(req, res, 501, { error: "RESTAURANT_SYNC_REQUIRES_PG" }, allowedOrigins);
+            return;
+          }
+          const body = await read_json_body<RestaurantSyncPayload>(req);
+          const result = await store.apply_restaurant_sync(brand, body);
+          send_json(req, res, 200, result, allowedOrigins);
+          return;
+        }
+
         if (method === "POST" && subPath === "/sync/catalog") {
           const body = await read_json_body<CatalogSyncPayload>(req);
           const result = await store.apply_catalog_sync(brand, body);
@@ -594,16 +606,40 @@ function build_transport_from_env(mode: PartnerBffMode) {
     });
   }
 
+  const signersByTenant: Record<string, Partial<Record<PartnerBrandKey, WebhookSigner>>> = {};
+  for (const [brand, envKey, ua] of [
+    ["partner_a", "PARTNER_A_TENANT_CREDENTIALS_JSON", "ordura-wassily-bff/1.0.0"],
+    ["partner_b", "PARTNER_B_TENANT_CREDENTIALS_JSON", "ordura-luqmah-bff/1.0.0"],
+  ] as const) {
+    const raw = process.env[envKey]?.trim();
+    if (!raw) continue;
+    const parsed = JSON.parse(raw) as Record<string, { sender_id?: string; dev_secret?: string }>;
+    for (const [tenantId, cred] of Object.entries(parsed)) {
+      const sid = cred.sender_id?.trim();
+      const sec = cred.dev_secret?.trim();
+      if (!sid || is_placeholder(sec)) continue;
+      if (!signersByTenant[tenantId]) signersByTenant[tenantId] = {};
+      signersByTenant[tenantId]![brand] = new DevAuthV1WebhookSigner({
+        senderId: sid,
+        devSecret: sec!,
+        userAgent: ua,
+      });
+    }
+  }
+
+  const hasAnyTenantSigner = (b: PartnerBrandKey) =>
+    Object.values(signersByTenant).some((m) => Boolean(m[b]));
+
   const transport =
-    mode === "live" || (baseUrl && Object.keys(signers).length > 0)
-      ? new HttpOrduraDeliveryTransport({ baseUrl, signers, mode })
+    mode === "live" || (baseUrl && (Object.keys(signers).length > 0 || Object.keys(signersByTenant).length > 0))
+      ? new HttpOrduraDeliveryTransport({ baseUrl, signers, signersByTenant, mode })
       : null;
 
   return {
     transport,
     configuredSigners: {
-      partner_a: Boolean(signers.partner_a),
-      partner_b: Boolean(signers.partner_b),
+      partner_a: Boolean(signers.partner_a) || hasAnyTenantSigner("partner_a"),
+      partner_b: Boolean(signers.partner_b) || hasAnyTenantSigner("partner_b"),
     },
   };
 }
@@ -670,6 +706,7 @@ if (isDirectEntry) {
   const start = async () => {
     const { store, pools } = build_default_store_from_env();
     const autoMigrate = process.env.PARTNER_AUTO_MIGRATE?.trim().toLowerCase() === "true";
+    const disableDemoSeed = process.env.PARTNER_DISABLE_DEMO_SEED?.trim().toLowerCase() === "true";
     const primaryTenantId = process.env.PARTNER_PRIMARY_TENANT_ID?.trim() || undefined;
     if (autoMigrate && pools.partner_a && pools.partner_b) {
       const overrides = build_store_id_overrides();
@@ -677,10 +714,12 @@ if (isDirectEntry) {
         migrate_and_seed_partner_db(pools.partner_a, "partner_a", {
           storeIdOverrides: overrides.partner_a,
           primaryTenantId,
+          seedIfEmpty: !disableDemoSeed,
         }),
         migrate_and_seed_partner_db(pools.partner_b, "partner_b", {
           storeIdOverrides: overrides.partner_b,
           primaryTenantId,
+          seedIfEmpty: !disableDemoSeed,
         }),
       ]);
     }

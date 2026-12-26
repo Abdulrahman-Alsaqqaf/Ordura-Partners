@@ -13,6 +13,7 @@ import type {
   PartnerPromotion,
   PartnerRestaurant,
   PromotionSyncPayload,
+  RestaurantSyncPayload,
 } from "../shared/models.ts";
 
 export type PartnerBffMode = "live" | "demo";
@@ -85,6 +86,10 @@ export interface PartnerBffStore {
   get_order(brand: PartnerBrandKey, orderRef: string): MaybePromise<PartnerOrderRecord | null>;
   get_sync_audit_log(brand: PartnerBrandKey): MaybePromise<readonly InboundSyncAuditEntry[]>;
   get_reconcile_digest(brand: PartnerBrandKey, tenantId: string): MaybePromise<PartnerReconcileDigest>;
+  apply_restaurant_sync?(
+    brand: PartnerBrandKey,
+    payload: RestaurantSyncPayload,
+  ): MaybePromise<{ readonly outcome: InboundSyncAuditEntry["outcome"] }>;
   apply_catalog_sync(
     brand: PartnerBrandKey,
     payload: CatalogSyncPayload,

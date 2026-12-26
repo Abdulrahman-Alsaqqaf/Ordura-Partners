@@ -46,6 +46,7 @@ export interface ReceiptFetchResult {
 export interface OutboundDeliveryTransport {
   send_webhook(params: {
     readonly brand: PartnerBrandKey;
+    readonly tenantId?: string;
     readonly path: string;
     readonly deliveryId: string;
     readonly rawBody: Buffer;
@@ -58,6 +59,7 @@ export interface OutboundDeliveryTransport {
   }>;
   fetch_receipt?(params: {
     readonly brand: PartnerBrandKey;
+    readonly tenantId?: string;
     readonly rawEventId: string;
   }): Promise<ReceiptFetchResult>;
 }
@@ -97,6 +99,9 @@ export interface CreateOrderInput {
 export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
   private readonly baseUrl: string;
   private readonly signers: Partial<Record<PartnerBrandKey, WebhookSigner>>;
+  private readonly signersByTenant: Readonly<
+    Record<string, Partial<Record<PartnerBrandKey, WebhookSigner>>>
+  >;
   private readonly fetchImpl: typeof fetch;
   private readonly nowEpochSec: () => number;
   private readonly mode: PartnerBffMode;
@@ -104,23 +109,36 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
   constructor(config: {
     readonly baseUrl: string;
     readonly signers: Partial<Record<PartnerBrandKey, WebhookSigner>>;
+    readonly signersByTenant?: Readonly<
+      Record<string, Partial<Record<PartnerBrandKey, WebhookSigner>>>
+    >;
     readonly mode?: PartnerBffMode;
     readonly fetchImpl?: typeof fetch;
     readonly nowEpochSec?: () => number;
   }) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
     this.signers = config.signers;
+    this.signersByTenant = config.signersByTenant ?? {};
     this.mode = config.mode ?? "live";
     this.fetchImpl = config.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.nowEpochSec = config.nowEpochSec ?? (() => Math.floor(Date.now() / 1000));
   }
 
+  private resolve_signer(brand: PartnerBrandKey, tenantId?: string): WebhookSigner | undefined {
+    if (tenantId && this.signersByTenant[tenantId]?.[brand]) {
+      return this.signersByTenant[tenantId]?.[brand];
+    }
+    return this.signers[brand];
+  }
+
   has_signer(brand: PartnerBrandKey): boolean {
-    return Boolean(this.signers[brand]);
+    if (this.signers[brand]) return true;
+    return Object.values(this.signersByTenant).some((m) => Boolean(m[brand]));
   }
 
   async send_webhook(params: {
     readonly brand: PartnerBrandKey;
+    readonly tenantId?: string;
     readonly path: string;
     readonly deliveryId: string;
     readonly rawBody: Buffer;
@@ -143,7 +161,7 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
           };
     }
 
-    const signer = this.signers[params.brand];
+    const signer = this.resolve_signer(params.brand, params.tenantId);
     if (!signer) {
       return this.mode === "demo"
         ? {
@@ -211,12 +229,13 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
 
   async fetch_receipt(params: {
     readonly brand: PartnerBrandKey;
+    readonly tenantId?: string;
     readonly rawEventId: string;
   }): Promise<ReceiptFetchResult> {
     if (!this.baseUrl) {
       return { ok: false, httpStatus: 503, derivedState: null, errorMessage: "MISSING_ORDURA_URL" };
     }
-    const signer = this.signers[params.brand];
+    const signer = this.resolve_signer(params.brand, params.tenantId);
     if (!signer) {
       return { ok: false, httpStatus: 503, derivedState: null, errorMessage: "MISSING_SIGNER" };
     }

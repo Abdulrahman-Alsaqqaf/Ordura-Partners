@@ -261,6 +261,11 @@ export interface InboundSyncAuditEntry {
   readonly summaryAr: string;
 }
 
+export interface RestaurantSyncPayload {
+  readonly idempotencyKey: string;
+  readonly restaurant: PartnerRestaurant;
+}
+
 export interface CatalogSyncPayload {
   readonly idempotencyKey: string;
   readonly syncVersion: number;
