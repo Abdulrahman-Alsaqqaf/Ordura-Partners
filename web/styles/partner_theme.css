@@ -3,21 +3,16 @@
 @import "../../partners/partner_b/theme.css";
 
 /*
- * Partner Apps Shared Base Stylesheet
- *
- * Per-partner palettes live in isolated files:
- * - `partners/partner_a/theme.css` (Warm Emerald & Coral)
- * - `partners/partner_b/theme.css` (Deep Burgundy & Saffron)
- *
- * Neither Partner A nor Partner B shares ORDURA's own Navy (#0B2E3B) / Teal (#0B6670) identity.
+ * Partner Apps Shared Base Stylesheet (`Mobile-First` + Full RTL)
+ * - `partners/partner_a/theme.css` -> Partner A (وصّلي: Orange & White)
+ * - `partners/partner_b/theme.css` -> Partner B (سفرة عدن: Green & White)
  */
 
 :root {
-  font-family: "IBM Plex Sans Arabic", "IBM Plex Sans", "Segoe UI", Tahoma, Arial, sans-serif;
+  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
   line-height: 1.5;
   font-synthesis-weight: none;
   text-rendering: optimizeLegibility;
-  /* Official ORDURA reference tokens strictly for the ORDURA integration badge */
   --ordura-primary-900: #0b2e3b;
   --ordura-primary-700: #0b6670;
   --ordura-primary-500: #14b8a6;
@@ -29,8 +24,8 @@
 body {
   margin: 0;
   min-height: 100vh;
-  background-color: #f7faf8;
-  color: #13221d;
+  background-color: #fffaf5;
+  color: #1f140d;
 }
 
 .tabular-nums {
@@ -51,6 +46,11 @@ body {
 .partner-surface-subtle {
   background-color: var(--p-surface-subtle);
   border: 1px solid var(--p-border);
+}
+
+.partner-banner-gradient {
+  background: linear-gradient(125deg, var(--p-banner-from), var(--p-banner-to));
+  color: #ffffff;
 }
 
 .partner-btn-primary {
@@ -77,4 +77,12 @@ body {
 .partner-promo-badge {
   background-color: var(--p-promo-badge);
   color: #ffffff;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

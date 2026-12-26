@@ -87,9 +87,9 @@ export function CartDrawer({
           style={{ borderColor: "var(--p-border)" }}
         >
           <div className="flex items-center gap-2">
-            <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+            <ShoppingBag className="h-5 w-5" style={{ color: "var(--p-primary)" }} aria-hidden="true" />
             <div>
-              <h2 className="text-base font-bold">سلة الطلب</h2>
+              <h2 className="text-base font-bold">السلة وإتمام الطلب</h2>
               <p className="text-xs" style={{ color: "var(--p-text-secondary)" }}>
                 {restaurantNameAr} · {branchNameAr}
               </p>
@@ -180,7 +180,7 @@ export function CartDrawer({
           className="space-y-3 border-t p-5"
           style={{ borderColor: "var(--p-border)", backgroundColor: "var(--p-surface-subtle)" }}
         >
-          <div className="space-y-1.5 text-xs">
+          <div className="space-y-2 text-xs">
             {customer && (
               <p className="font-semibold">
                 العميل: <strong>{customer.fullName}</strong> ({customer.phone})
@@ -192,11 +192,15 @@ export function CartDrawer({
                 type="text"
                 value={deliveryAddress}
                 onChange={(e) => onChangeDeliveryAddress(e.target.value)}
-                placeholder="أدخل عنوان التوصيل (اختياري للتجربة)"
+                placeholder="أدخل عنوان التوصيل (مثال: عدن — كريتر — شارع الملكة أروى)"
                 className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs outline-none"
                 style={{ borderColor: "var(--p-border)" }}
               />
             </label>
+            <div className="flex items-center justify-between rounded-lg border bg-white px-2.5 py-1.5 text-[11px]" style={{ borderColor: "var(--p-border)" }}>
+              <span className="font-semibold">طريقة الدفع (محاكاة)</span>
+              <span className="font-bold" style={{ color: "var(--p-primary)" }}>الدفع عند الاستلام</span>
+            </div>
           </div>
 
           {brandKey === "partner_b" && (

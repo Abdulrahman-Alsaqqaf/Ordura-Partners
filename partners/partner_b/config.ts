@@ -2,31 +2,37 @@ import type { PartnerBrandConfig } from "../../shared/brands";
 
 /**
  * Isolated brand configuration for Partner B (سفرة عدن التجريبي / Sufrah Aden Demo).
- *
- * Security boundary:
- * - Contains ONLY public display identity, color metadata, non-secret capability profile,
- *   and public API endpoint paths/env-key names.
- * - NEVER add webhook signing secrets or credentials to this file.
+ * Palette: Fresh Green & White with distinct section ordering & compact horizontal restaurant cards.
+ * ZERO secrets or commercial trademarks.
  */
 export const PARTNER_B_CONFIG: PartnerBrandConfig = {
   key: "partner_b",
   sourceCode: "mock_partner_b",
   nameAr: "سفرة عدن التجريبي",
   nameEn: "Sufrah Aden Demo",
-  taglineAr: "أشهى المأكولات المحلية إلى بابك — قناة Partner B المحاكاة",
+  taglineAr: "سفرتك من أفضل مطاعم عدن وصنعاء وتعز",
   simulationDisclaimerAr:
-    "تطبيق توصيل تجريبي لمحاكاة التكامل مع ORDURA (Partner B) — لا يمثل شركة توصيل تجارية قائمة.",
+    "تطبيق توصيل تجريبي (Partner B) — الأسماء والصور والأسعار توضيحية غير رسمية لمحاكاة التكامل مع ORDURA.",
   monogram: "سف",
   logoPath: "partners/partner_b/logo.svg",
   colors: {
-    canvas: "#fdfaf6",
+    canvas: "#f4fbf7",
     surface: "#ffffff",
-    headerBg: "#581228",
-    primary: "#9f1239",
-    primaryHover: "#881337",
-    promoBg: "#fffbeb",
-    promoBadge: "#b45309",
-    textPrimary: "#29141b",
+    headerBg: "#047857",
+    primary: "#059669",
+    primaryHover: "#047857",
+    promoBg: "#ecfdf5",
+    promoBadge: "#047857",
+    textPrimary: "#0f2419",
+  },
+  layout: {
+    homeSectionsOrder: ["categories", "restaurants", "promo_banner", "offers"],
+    restaurantCardVariant: "compact-horizontal",
+    promoBannerTitleAr: "اختيارات سفرة عدن الطازجة",
+    promoBannerSubtitleAr: "تصفّح المطاعم المحلية حسب المنطقة وقارن أوقات التوصيل التجريبية",
+    promoBannerCtaAr: "تصفّح المطاعم",
+    secondaryBannerTitleAr: "تجربة طلب سلسة وآمنة",
+    secondaryBannerSubtitleAr: "بيانات حسابك وطلباتك معزولة كلياً داخل قاعدة بيانات سفرة عدن",
   },
   api: {
     defaultBffBasePath: "/api/sim",

@@ -568,14 +568,17 @@ if (isDirectEntry) {
   const start = async () => {
     const { store, pools } = build_default_store_from_env();
     const autoMigrate = process.env.PARTNER_AUTO_MIGRATE?.trim().toLowerCase() === "true";
+    const primaryTenantId = process.env.PARTNER_PRIMARY_TENANT_ID?.trim() || undefined;
     if (autoMigrate && pools.partner_a && pools.partner_b) {
       const overrides = build_store_id_overrides();
       await Promise.all([
         migrate_and_seed_partner_db(pools.partner_a, "partner_a", {
           storeIdOverrides: overrides.partner_a,
+          primaryTenantId,
         }),
         migrate_and_seed_partner_db(pools.partner_b, "partner_b", {
           storeIdOverrides: overrides.partner_b,
+          primaryTenantId,
         }),
       ]);
     }

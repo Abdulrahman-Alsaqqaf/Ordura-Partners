@@ -21,11 +21,32 @@ CREATE TABLE IF NOT EXISTS partner_restaurants (
   tenant_id TEXT NOT NULL,
   name_ar TEXT NOT NULL,
   cuisine_ar TEXT NOT NULL,
+  description_ar TEXT,
+  cover_image TEXT,
+  logo_image TEXT,
+  city_ar TEXT,
+  area_ar TEXT,
+  rating_demo NUMERIC(3, 1),
+  rating_count_demo INTEGER,
+  is_open BOOLEAN NOT NULL DEFAULT TRUE,
+  is_demo_unofficial BOOLEAN NOT NULL DEFAULT TRUE,
+  promo_tag_ar TEXT,
   delivery_fee_minor BIGINT NOT NULL CHECK (delivery_fee_minor >= 0),
   estimated_minutes INTEGER NOT NULL CHECK (estimated_minutes > 0),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (brand_key, tenant_id)
 );
+
+ALTER TABLE partner_restaurants ADD COLUMN IF NOT EXISTS description_ar TEXT;
+ALTER TABLE partner_restaurants ADD COLUMN IF NOT EXISTS cover_image TEXT;
+ALTER TABLE partner_restaurants ADD COLUMN IF NOT EXISTS logo_image TEXT;
+ALTER TABLE partner_restaurants ADD COLUMN IF NOT EXISTS city_ar TEXT;
+ALTER TABLE partner_restaurants ADD COLUMN IF NOT EXISTS area_ar TEXT;
+ALTER TABLE partner_restaurants ADD COLUMN IF NOT EXISTS rating_demo NUMERIC(3, 1);
+ALTER TABLE partner_restaurants ADD COLUMN IF NOT EXISTS rating_count_demo INTEGER;
+ALTER TABLE partner_restaurants ADD COLUMN IF NOT EXISTS is_open BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE partner_restaurants ADD COLUMN IF NOT EXISTS is_demo_unofficial BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE partner_restaurants ADD COLUMN IF NOT EXISTS promo_tag_ar TEXT;
 
 CREATE TABLE IF NOT EXISTS partner_branches (
   brand_key TEXT NOT NULL CHECK (brand_key IN ('partner_a', 'partner_b')),
@@ -55,6 +76,8 @@ CREATE TABLE IF NOT EXISTS partner_catalog_items (
   name_ar TEXT NOT NULL,
   description_ar TEXT,
   category_ar TEXT NOT NULL,
+  image_url TEXT,
+  is_popular BOOLEAN NOT NULL DEFAULT FALSE,
   base_price_minor BIGINT NOT NULL CHECK (base_price_minor >= 0),
   channel_price_minor BIGINT CHECK (channel_price_minor IS NULL OR channel_price_minor >= 0),
   is_published BOOLEAN NOT NULL DEFAULT TRUE,
@@ -65,6 +88,9 @@ CREATE TABLE IF NOT EXISTS partner_catalog_items (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (brand_key, tenant_id, canonical_menu_item_id)
 );
+
+ALTER TABLE partner_catalog_items ADD COLUMN IF NOT EXISTS image_url TEXT;
+ALTER TABLE partner_catalog_items ADD COLUMN IF NOT EXISTS is_popular BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS partner_promotions (
   brand_key TEXT NOT NULL CHECK (brand_key IN ('partner_a', 'partner_b')),

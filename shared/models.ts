@@ -52,6 +52,16 @@ export interface PartnerRestaurant {
   readonly tenantId: string;
   readonly nameAr: string;
   readonly cuisineAr: string;
+  readonly descriptionAr?: string;
+  readonly coverImage?: string;
+  readonly logoImage?: string;
+  readonly cityAr?: string;
+  readonly areaAr?: string;
+  readonly ratingDemo?: number;
+  readonly ratingCountDemo?: number;
+  readonly isOpen?: boolean;
+  readonly isDemoUnofficial?: boolean;
+  readonly promoTagAr?: string | null;
   readonly deliveryFeeMinor: number; // 1000 minor units = 1.000 YER (exact NUMERIC(14,3))
   readonly estimatedMinutes: number;
   readonly branches: readonly PartnerBranchStore[];
@@ -61,6 +71,7 @@ export interface MenuModifierOption {
   readonly id: string;
   readonly nameAr: string;
   readonly priceDeltaMinor: number;
+  readonly group?: "size" | "extra";
 }
 
 export interface PartnerCatalogItem {
@@ -71,6 +82,8 @@ export interface PartnerCatalogItem {
   readonly nameAr: string;
   readonly descriptionAr: string | null;
   readonly categoryAr: string;
+  readonly imageUrl?: string | null;
+  readonly isPopular?: boolean;
   readonly basePriceMinor: number;
   /** Optional channel-specific override price in minor units (1000 = 1.000 YER). */
   readonly channelPriceMinor: number | null;
@@ -184,6 +197,7 @@ export interface PartnerOrderRecord {
   readonly customerName?: string | null;
   readonly customerPhone?: string | null;
   readonly deliveryAddress?: string | null;
+  readonly notes?: string | null;
   readonly clientRequestId: string;
   readonly revisionSeq: number;
   readonly status: CanonicalOrderStatus;

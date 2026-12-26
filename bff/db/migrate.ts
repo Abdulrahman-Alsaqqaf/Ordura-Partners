@@ -19,6 +19,7 @@ export async function migrate_and_seed_partner_db(
   brand: PartnerBrandKey,
   options?: {
     readonly storeIdOverrides?: PartnerStoreIdOverrides;
+    readonly primaryTenantId?: string;
     readonly seedIfEmpty?: boolean;
   },
 ): Promise<{ readonly brand: PartnerBrandKey; readonly seeded: boolean }> {
@@ -36,14 +37,48 @@ export async function migrate_and_seed_partner_db(
     );
 
     if (options?.seedIfEmpty !== false) {
-      const restaurants = create_seed_restaurants(brand, options?.storeIdOverrides);
+      const restaurants = create_seed_restaurants(
+        brand,
+        options?.storeIdOverrides,
+        options?.primaryTenantId,
+      );
       for (const r of restaurants) {
         const ins = await client.query(
           `INSERT INTO partner_restaurants (
-             brand_key, tenant_id, name_ar, cuisine_ar, delivery_fee_minor, estimated_minutes
-           ) VALUES ($1, $2, $3, $4, $5, $6)
-           ON CONFLICT (brand_key, tenant_id) DO NOTHING`,
-          [brand, r.tenantId, r.nameAr, r.cuisineAr, r.deliveryFeeMinor, r.estimatedMinutes],
+             brand_key, tenant_id, name_ar, cuisine_ar, description_ar,
+             cover_image, logo_image, city_ar, area_ar, rating_demo,
+             rating_count_demo, is_open, is_demo_unofficial, promo_tag_ar,
+             delivery_fee_minor, estimated_minutes
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+           ON CONFLICT (brand_key, tenant_id) DO UPDATE SET
+             name_ar = EXCLUDED.name_ar,
+             cuisine_ar = EXCLUDED.cuisine_ar,
+             description_ar = EXCLUDED.description_ar,
+             cover_image = COALESCE(partner_restaurants.cover_image, EXCLUDED.cover_image),
+             logo_image = COALESCE(partner_restaurants.logo_image, EXCLUDED.logo_image),
+             city_ar = COALESCE(partner_restaurants.city_ar, EXCLUDED.city_ar),
+             area_ar = COALESCE(partner_restaurants.area_ar, EXCLUDED.area_ar),
+             rating_demo = COALESCE(partner_restaurants.rating_demo, EXCLUDED.rating_demo),
+             rating_count_demo = COALESCE(partner_restaurants.rating_count_demo, EXCLUDED.rating_count_demo),
+             promo_tag_ar = COALESCE(partner_restaurants.promo_tag_ar, EXCLUDED.promo_tag_ar)`,
+          [
+            brand,
+            r.tenantId,
+            r.nameAr,
+            r.cuisineAr,
+            r.descriptionAr ?? null,
+            r.coverImage ?? null,
+            r.logoImage ?? null,
+            r.cityAr ?? null,
+            r.areaAr ?? null,
+            r.ratingDemo ?? null,
+            r.ratingCountDemo ?? null,
+            r.isOpen ?? true,
+            r.isDemoUnofficial ?? true,
+            r.promoTagAr ?? null,
+            r.deliveryFeeMinor,
+            r.estimatedMinutes,
+          ],
         );
         if ((ins.rowCount ?? 0) > 0) {
           seeded = true;
@@ -72,8 +107,8 @@ export async function migrate_and_seed_partner_db(
 
       // Explicitly configured env store-ID overrides update branch mapping without touching synced data.
       if (options?.storeIdOverrides) {
-        const defaultBranches = create_seed_restaurants(brand);
-        const overriddenBranches = create_seed_restaurants(brand, options.storeIdOverrides);
+        const defaultBranches = create_seed_restaurants(brand, undefined, options?.primaryTenantId);
+        const overriddenBranches = create_seed_restaurants(brand, options.storeIdOverrides, options?.primaryTenantId);
         for (let i = 0; i < defaultBranches.length; i += 1) {
           const defRest = defaultBranches[i];
           const ovRest = overriddenBranches[i];
@@ -93,16 +128,19 @@ export async function migrate_and_seed_partner_db(
         }
       }
 
-      const catalogByTenant = create_seed_catalog(brand);
+      const catalogByTenant = create_seed_catalog(brand, options?.primaryTenantId);
       for (const [tenantId, items] of Object.entries(catalogByTenant)) {
         for (const item of items) {
           await client.query(
             `INSERT INTO partner_catalog_items (
                brand_key, tenant_id, canonical_menu_item_id, internal_sku, external_item_id,
-               name_ar, description_ar, category_ar, base_price_minor, channel_price_minor,
+               name_ar, description_ar, category_ar, image_url, is_popular,
+               base_price_minor, channel_price_minor,
                is_published, is_available, branch_ids_json, modifiers_json, sync_version
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15)
-             ON CONFLICT (brand_key, tenant_id, canonical_menu_item_id) DO NOTHING`,
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16::jsonb,$17)
+             ON CONFLICT (brand_key, tenant_id, canonical_menu_item_id) DO UPDATE SET
+               image_url = COALESCE(partner_catalog_items.image_url, EXCLUDED.image_url),
+               is_popular = (partner_catalog_items.is_popular OR EXCLUDED.is_popular)`,
             [
               brand,
               tenantId,
@@ -112,6 +150,8 @@ export async function migrate_and_seed_partner_db(
               item.nameAr,
               item.descriptionAr,
               item.categoryAr,
+              item.imageUrl ?? null,
+              item.isPopular ?? false,
               item.basePriceMinor,
               item.channelPriceMinor,
               item.isPublished,
@@ -130,7 +170,7 @@ export async function migrate_and_seed_partner_db(
         }
       }
 
-      const promosByTenant = create_seed_promotions();
+      const promosByTenant = create_seed_promotions(options?.primaryTenantId);
       for (const [tenantId, promos] of Object.entries(promosByTenant)) {
         for (const p of promos) {
           await client.query(
@@ -195,6 +235,7 @@ if (isDirectEntry) {
       try {
         const res = await migrate_and_seed_partner_db(pool, brand, {
           storeIdOverrides: overrides[brand],
+          primaryTenantId: process.env.PARTNER_PRIMARY_TENANT_ID?.trim() || undefined,
         });
         console.log(`[Partner Migrate] ${res.brand} ready (seeded=${res.seeded})`);
       } finally {

@@ -13,12 +13,17 @@ import {
   type PartnerApiClient,
   type PartnerBootstrapPayload,
 } from "./api/partner_api_client";
+import { BottomNav, type AppScreenKey } from "./components/bottom_nav";
 import { CartDrawer } from "./components/cart_drawer";
 import { CustomerAuthModal } from "./components/customer_auth_modal";
-import { MenuView } from "./components/menu_view";
+import { HomeView } from "./components/home_view";
+import { ItemDetailModal } from "./components/item_detail_modal";
+import { LocationModal } from "./components/location_modal";
 import { OrderTracker } from "./components/order_tracker";
-import { PartnerHeader, type PartnerTabKey } from "./components/partner_header";
+import { PartnerHeader } from "./components/partner_header";
 import { PartnerOpsPanel } from "./components/partner_ops_panel";
+import { ProfileView } from "./components/profile_view";
+import { RestaurantDetailView } from "./components/restaurant_detail_view";
 
 export interface PartnerAppProps {
   readonly client?: PartnerApiClient;
@@ -27,19 +32,13 @@ export interface PartnerAppProps {
 }
 
 function detect_initial_brand(explicit?: PartnerBrandKey): PartnerBrandKey {
-  if (explicit) {
-    return explicit;
-  }
+  if (explicit) return explicit;
   if (typeof window !== "undefined") {
     const queryBrand = new URLSearchParams(window.location.search).get("brand") ?? undefined;
-    if (is_partner_brand_key(queryBrand)) {
-      return queryBrand;
-    }
+    if (is_partner_brand_key(queryBrand)) return queryBrand;
   }
   const envBrand = (import.meta.env.VITE_PARTNER_BRAND as string | undefined)?.trim();
-  if (is_partner_brand_key(envBrand)) {
-    return envBrand;
-  }
+  if (is_partner_brand_key(envBrand)) return envBrand;
   return "partner_a";
 }
 
@@ -55,6 +54,10 @@ function session_storage_key(brand: PartnerBrandKey): string {
   return `ordura_partner_session_${brand}`;
 }
 
+function location_storage_key(brand: PartnerBrandKey): string {
+  return `ordura_partner_location_${brand}`;
+}
+
 function read_saved_session_token(brand: PartnerBrandKey): string | null {
   try {
     return typeof window !== "undefined" ? window.localStorage.getItem(session_storage_key(brand)) : null;
@@ -65,16 +68,34 @@ function read_saved_session_token(brand: PartnerBrandKey): string | null {
 
 function save_session_token(brand: PartnerBrandKey, token: string | null): void {
   try {
-    if (typeof window === "undefined") {
-      return;
-    }
-    if (token) {
-      window.localStorage.setItem(session_storage_key(brand), token);
-    } else {
-      window.localStorage.removeItem(session_storage_key(brand));
+    if (typeof window === "undefined") return;
+    if (token) window.localStorage.setItem(session_storage_key(brand), token);
+    else window.localStorage.removeItem(session_storage_key(brand));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function read_saved_location(brand: PartnerBrandKey): { city: string; area: string } {
+  try {
+    const raw = typeof window !== "undefined" ? window.localStorage.getItem(location_storage_key(brand)) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as { city?: string; area?: string };
+      if (parsed.city && parsed.area) return { city: parsed.city, area: parsed.area };
     }
   } catch {
-    // ignore storage quota/privacy restrictions
+    // ignore
+  }
+  return { city: "كل المدن", area: "كل المناطق" };
+}
+
+function save_location(brand: PartnerBrandKey, city: string, area: string): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(location_storage_key(brand), JSON.stringify({ city, area }));
+    }
+  } catch {
+    // ignore
   }
 }
 
@@ -83,22 +104,20 @@ export function PartnerApp({
   initialBrand,
   allowBrandSwitch = (import.meta.env.VITE_LOCK_PARTNER_BRAND as string | undefined) !== "true",
 }: PartnerAppProps) {
-  const [brandKey, setBrandKey] = useState<PartnerBrandKey>(() =>
-    detect_initial_brand(initialBrand),
-  );
+  const [brandKey, setBrandKey] = useState<PartnerBrandKey>(() => detect_initial_brand(initialBrand));
   const [client, setClient] = useState<PartnerApiClient | null>(injectedClient ?? null);
   const [data, setData] = useState<PartnerBootstrapPayload | null>(null);
-  const [activeTab, setActiveTab] = useState<PartnerTabKey>("menu");
+  const [activeScreen, setActiveScreen] = useState<AppScreenKey>("home");
   const [selectedTenantId, setSelectedTenantId] = useState<string>(SHARED_ORDURA_IDS.tenantRaydan);
-  const [selectedBranchId, setSelectedBranchId] = useState<string>(
-    SHARED_ORDURA_IDS.branchSanaaHadda,
-  );
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(SHARED_ORDURA_IDS.branchSanaaHadda);
+  const [selectedCity, setSelectedCity] = useState<string>(() => read_saved_location(detect_initial_brand(initialBrand)).city);
+  const [selectedArea, setSelectedArea] = useState<string>(() => read_saved_location(detect_initial_brand(initialBrand)).area);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [detailItem, setDetailItem] = useState<PartnerCatalogItem | null>(null);
   const [cart, setCart] = useState<CartSelection[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [deliveryAddress, setDeliveryAddress] = useState("");
-  const [sessionToken, setSessionToken] = useState<string | null>(() =>
-    read_saved_session_token(detect_initial_brand(initialBrand)),
-  );
+  const [sessionToken, setSessionToken] = useState<string | null>(() => read_saved_session_token(detect_initial_brand(initialBrand)));
   const [customer, setCustomer] = useState<PartnerCustomerDTO | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -118,41 +137,42 @@ export function PartnerApp({
     }
     let cancelled = false;
     void resolve_partner_api_client(brandKey).then((resolved) => {
-      if (!cancelled) {
-        setClient(resolved);
-      }
+      if (!cancelled) setClient(resolved);
     });
     return () => {
       cancelled = true;
     };
   }, [injectedClient, brandKey]);
 
-  const refreshBrandData = useCallback(
-    async (activeClient: PartnerApiClient, targetBrand: PartnerBrandKey) => {
-      const payload = await activeClient.bootstrap(targetBrand);
-      setData(payload);
-    },
-    [],
-  );
+  const refreshBrandData = useCallback(async (activeClient: PartnerApiClient, targetBrand: PartnerBrandKey) => {
+    const payload = await activeClient.bootstrap(targetBrand);
+    setData(payload);
+    // Keep selected restaurant aligned with actual primary DB tenant UUID (e.g. ORDURA-mapped UUID!)
+    setSelectedTenantId((prev) =>
+      payload.restaurants.some((r) => r.tenantId === prev)
+        ? prev
+        : payload.restaurants[0]?.tenantId ?? prev,
+    );
+  }, []);
 
   useEffect(() => {
-    if (!client) {
-      return;
-    }
+    if (!client) return;
     let cancelled = false;
     void client
       .bootstrap(brandKey)
       .then((payload) => {
         if (!cancelled) {
           setData(payload);
+          setSelectedTenantId((prev) =>
+            payload.restaurants.some((r) => r.tenantId === prev)
+              ? prev
+              : payload.restaurants[0]?.tenantId ?? prev,
+          );
         }
       })
       .catch((err) => {
         if (!cancelled) {
-          setFeedback({
-            kind: "error",
-            text: err instanceof Error ? err.message : "تعذر تحميل بيانات الشريك.",
-          });
+          setFeedback({ kind: "error", text: err instanceof Error ? err.message : "تعذر تحميل بيانات الشريك." });
         }
       });
     return () => {
@@ -164,37 +184,31 @@ export function PartnerApp({
 
   useEffect(() => {
     if (typeof document !== "undefined") {
-      document.title = `${brandConfig.nameAr} | محاكي تكامل ORDURA`;
+      document.title = `${brandConfig.nameAr} | توصيل المطاعم اليمنية (تجريبي)`;
     }
   }, [brandConfig.nameAr]);
 
   const activeRestaurant = useMemo(
-    () =>
-      data?.restaurants.find((r) => r.tenantId === selectedTenantId) ?? data?.restaurants[0] ?? null,
+    () => data?.restaurants.find((r) => r.tenantId === selectedTenantId) ?? data?.restaurants[0] ?? null,
     [data, selectedTenantId],
   );
   const activeBranch = useMemo(
-    () =>
-      activeRestaurant?.branches.find((b) => b.branchId === selectedBranchId) ??
-      activeRestaurant?.branches[0] ??
-      null,
+    () => activeRestaurant?.branches.find((b) => b.branchId === selectedBranchId) ?? activeRestaurant?.branches.find((b) => b.isActive) ?? activeRestaurant?.branches[0] ?? null,
     [activeRestaurant, selectedBranchId],
   );
 
   const activeCatalog = useMemo(
-    () => (data && activeRestaurant ? (data.catalogs[activeRestaurant.tenantId] ?? []) : []),
+    () => (data && activeRestaurant ? data.catalogs[activeRestaurant.tenantId] ?? [] : []),
     [data, activeRestaurant],
   );
   const activePromotions = useMemo(
-    () => (data && activeRestaurant ? (data.promotions[activeRestaurant.tenantId] ?? []) : []),
+    () => (data && activeRestaurant ? data.promotions[activeRestaurant.tenantId] ?? [] : []),
     [data, activeRestaurant],
   );
 
   const cartItemCount = useMemo(() => cart.reduce((sum, s) => sum + s.quantity, 0), [cart]);
   const cartTotalMinor = useMemo(() => {
-    if (!activeRestaurant || !activeBranch || cart.length === 0) {
-      return 0;
-    }
+    if (!activeRestaurant || !activeBranch || cart.length === 0) return 0;
     try {
       return compute_cart_totals({
         selections: cart,
@@ -209,9 +223,7 @@ export function PartnerApp({
   }, [activeRestaurant, activeBranch, cart, activeCatalog, activePromotions]);
 
   useEffect(() => {
-    if (!client || !client.get_current_customer) {
-      return;
-    }
+    if (!client || !client.get_current_customer) return;
     const token = read_saved_session_token(brandKey);
     setSessionToken(token);
     if (!token) {
@@ -220,9 +232,7 @@ export function PartnerApp({
     }
     let cancelled = false;
     void client.get_current_customer(brandKey, token).then((found) => {
-      if (cancelled) {
-        return;
-      }
+      if (cancelled) return;
       if (found) {
         setCustomer(found);
         setDeliveryAddress((prev) => prev || found.deliveryAddress);
@@ -237,27 +247,74 @@ export function PartnerApp({
     };
   }, [client, brandKey]);
 
+  const handleOpenRestaurant = (tenantId: string) => {
+    const rest = data?.restaurants.find((r) => r.tenantId === tenantId);
+    if (!rest) return;
+    if (tenantId !== selectedTenantId && cart.length > 0) {
+      setCart([]);
+    }
+    setSelectedTenantId(tenantId);
+    const defaultBr = rest.branches.find((b) => b.isActive) ?? rest.branches[0];
+    if (defaultBr) setSelectedBranchId(defaultBr.branchId);
+    setActiveScreen("restaurant");
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const handleSwitchBrand = (nextBrand: PartnerBrandKey) => {
     setBrandKey(nextBrand);
     setCart([]);
     setCartOpen(false);
     setCustomer(null);
     setAuthError(null);
-    setFeedback({
-      kind: "info",
-      text: `تم التبديل إلى ${PARTNER_BRANDS[nextBrand].nameAr} (${PARTNER_BRANDS[nextBrand].sourceCode}).`,
+    setDetailItem(null);
+    const loc = read_saved_location(nextBrand);
+    setSelectedCity(loc.city);
+    setSelectedArea(loc.area);
+    setActiveScreen("home");
+    setFeedback({ kind: "info", text: `تم التبديل إلى ${PARTNER_BRANDS[nextBrand].nameAr} (${PARTNER_BRANDS[nextBrand].sourceCode}).` });
+  };
+
+  const handleAddToCart = (item: PartnerCatalogItem, modifierIds: readonly string[], quantity = 1) => {
+    if (!item.isAvailable) {
+      setFeedback({ kind: "error", text: `عذراً، «${item.nameAr}» غير متاح للطلب حالياً.` });
+      return;
+    }
+    setCart((prev) => {
+      const sortedKey = [...modifierIds].sort().join("|");
+      const existingIdx = prev.findIndex(
+        (entry) =>
+          entry.canonicalMenuItemId === item.canonicalMenuItemId &&
+          [...entry.modifierIds].sort().join("|") === sortedKey,
+      );
+      if (existingIdx >= 0) {
+        const next = [...prev];
+        const existing = next[existingIdx];
+        if (existing) next[existingIdx] = { ...existing, quantity: existing.quantity + quantity };
+        return next;
+      }
+      return [...prev, { canonicalMenuItemId: item.canonicalMenuItemId, quantity, modifierIds }];
+    });
+    setFeedback({ kind: "info", text: `تمت إضافة «${item.nameAr}» إلى السلة.` });
+  };
+
+  const handleUpdateCartQuantity = (index: number, delta: number) => {
+    setCart((prev) => {
+      const next = [...prev];
+      const current = next[index];
+      if (!current) return prev;
+      const nextQty = current.quantity + delta;
+      if (nextQty <= 0) next.splice(index, 1);
+      else next[index] = { ...current, quantity: nextQty };
+      return next;
     });
   };
 
-  const handleRegisterCustomer = async (input: {
-    readonly fullName: string;
-    readonly phone: string;
-    readonly password: string;
-    readonly deliveryAddress: string;
-  }) => {
-    if (!client?.register_customer) {
-      return;
-    }
+  const handleRemoveCartLine = (index: number) => {
+    setCart((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleRegisterCustomer = async (input: { readonly fullName: string; readonly phone: string; readonly password: string; readonly deliveryAddress: string }) => {
+    if (!client?.register_customer) return;
     setAuthBusy(true);
     setAuthError(null);
     try {
@@ -267,10 +324,7 @@ export function PartnerApp({
       setCustomer(auth.customer);
       setDeliveryAddress(auth.customer.deliveryAddress);
       setAuthModalOpen(false);
-      setFeedback({
-        kind: "info",
-        text: `مرحباً ${auth.customer.fullName}! تم إنشاء حسابك في ${brandConfig.nameAr}.`,
-      });
+      setFeedback({ kind: "info", text: `مرحباً ${auth.customer.fullName}! تم إنشاء حسابك في ${brandConfig.nameAr}.` });
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "تعذر إنشاء الحساب.");
     } finally {
@@ -279,9 +333,7 @@ export function PartnerApp({
   };
 
   const handleLoginCustomer = async (input: { readonly phone: string; readonly password: string }) => {
-    if (!client?.login_customer) {
-      return;
-    }
+    if (!client?.login_customer) return;
     setAuthBusy(true);
     setAuthError(null);
     try {
@@ -291,10 +343,7 @@ export function PartnerApp({
       setCustomer(auth.customer);
       setDeliveryAddress(auth.customer.deliveryAddress);
       setAuthModalOpen(false);
-      setFeedback({
-        kind: "info",
-        text: `تم تسجيل الدخول كـ ${auth.customer.fullName} في ${brandConfig.nameAr}.`,
-      });
+      setFeedback({ kind: "info", text: `تم تسجيل الدخول كـ ${auth.customer.fullName} في ${brandConfig.nameAr}.` });
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "تعذر تسجيل الدخول.");
     } finally {
@@ -312,52 +361,8 @@ export function PartnerApp({
     setFeedback({ kind: "info", text: `تم تسجيل الخروج من ${brandConfig.nameAr}.` });
   };
 
-  const handleAddToCart = (item: PartnerCatalogItem, modifierIds: readonly string[]) => {
-    setCart((prev) => {
-      const sortedKey = [...modifierIds].sort().join("|");
-      const existingIdx = prev.findIndex(
-        (entry) =>
-          entry.canonicalMenuItemId === item.canonicalMenuItemId &&
-          [...entry.modifierIds].sort().join("|") === sortedKey,
-      );
-      if (existingIdx >= 0) {
-        const next = [...prev];
-        const existing = next[existingIdx];
-        if (existing) {
-          next[existingIdx] = { ...existing, quantity: existing.quantity + 1 };
-        }
-        return next;
-      }
-      return [...prev, { canonicalMenuItemId: item.canonicalMenuItemId, quantity: 1, modifierIds }];
-    });
-    setFeedback({ kind: "info", text: `تمت إضافة «${item.nameAr}» إلى السلة.` });
-  };
-
-  const handleUpdateCartQuantity = (index: number, delta: number) => {
-    setCart((prev) => {
-      const next = [...prev];
-      const current = next[index];
-      if (!current) {
-        return prev;
-      }
-      const nextQty = current.quantity + delta;
-      if (nextQty <= 0) {
-        next.splice(index, 1);
-      } else {
-        next[index] = { ...current, quantity: nextQty };
-      }
-      return next;
-    });
-  };
-
-  const handleRemoveCartLine = (index: number) => {
-    setCart((prev) => prev.filter((_, idx) => idx !== index));
-  };
-
   const handleSubmitOrder = async () => {
-    if (!client || !activeRestaurant || !activeBranch || cart.length === 0) {
-      return;
-    }
+    if (!client || !activeRestaurant || !activeBranch || cart.length === 0) return;
     setIsSubmitting(true);
     setFeedback(null);
     try {
@@ -376,16 +381,10 @@ export function PartnerApp({
       await refreshBrandData(client, brandKey);
       setCart([]);
       setCartOpen(false);
-      setActiveTab("orders");
-      setFeedback({
-        kind: "info",
-        text: `تم إنشاء الطلب ${result.order.orderRef} وإرساله عبر قناة ${brandConfig.sourceCode}.`,
-      });
+      setActiveScreen("orders");
+      setFeedback({ kind: "info", text: `تم إنشاء الطلب ${result.order.orderRef} وإرساله عبر ${brandConfig.sourceCode}.` });
     } catch (err) {
-      setFeedback({
-        kind: "error",
-        text: err instanceof Error ? err.message : "فشل إرسال الطلب.",
-      });
+      setFeedback({ kind: "error", text: err instanceof Error ? err.message : "فشل إرسال الطلب." });
     } finally {
       setIsSubmitting(false);
     }
@@ -423,11 +422,7 @@ export function PartnerApp({
     }
   };
 
-  const handleReplayOrRetry = async (
-    orderRef: string,
-    deliveryId: string,
-    isDuplicate: boolean,
-  ) => {
+  const handleReplayOrRetry = async (orderRef: string, deliveryId: string, isDuplicate: boolean) => {
     if (!client) return;
     setBusyOrderRef(orderRef);
     try {
@@ -435,9 +430,7 @@ export function PartnerApp({
       await refreshBrandData(client, brandKey);
       setFeedback({
         kind: "info",
-        text: isDuplicate
-          ? `تمت إعادة إرسال نفس delivery_id (${deliveryId}) للتحقق من عدم التكرار IDM-5.`
-          : `تمت إعادة محاولة الإرسال الآمن للطلب ${orderRef}.`,
+        text: isDuplicate ? `تمت إعادة إرسال نفس delivery_id (${deliveryId}) للتحقق من IDM-5.` : `تمت إعادة محاولة الإرسال الآمن للطلب ${orderRef}.`,
       });
     } catch (err) {
       setFeedback({ kind: "error", text: err instanceof Error ? err.message : "فشلت إعادة الإرسال." });
@@ -452,19 +445,15 @@ export function PartnerApp({
     try {
       await client.refresh_receipts(brandKey, orderRef);
       await refreshBrandData(client, brandKey);
-      setFeedback({
-        kind: "info",
-        text: `تم تحديث إيصالات الاستقبال للطلب ${orderRef} من ORDURA.`,
-      });
+      setFeedback({ kind: "info", text: `تم تحديث إيصالات الاستقبال للطلب ${orderRef} من ORDURA.` });
     } catch (err) {
-      setFeedback({
-        kind: "error",
-        text: err instanceof Error ? err.message : "تعذر تحديث الإيصالات من ORDURA.",
-      });
+      setFeedback({ kind: "error", text: err instanceof Error ? err.message : "تعذر تحديث الإيصالات من ORDURA." });
     } finally {
       setBusyOrderRef(null);
     }
   };
+
+  const primaryTenantId = data?.restaurants[0]?.tenantId ?? SHARED_ORDURA_IDS.tenantRaydan;
 
   const handleApplyPartnerAOnlyPromo = async () => {
     if (!client) return;
@@ -476,7 +465,7 @@ export function PartnerApp({
       const res = await client.push_promotion_sync("partner_a", {
         idempotencyKey: `sync-promo-partner-a-v${version}`,
         syncVersion: version,
-        tenantId: SHARED_ORDURA_IDS.tenantRaydan,
+        tenantId: primaryTenantId,
         action: "UPSERT",
         promotion: {
           promotionId: "promo-raydan-burmah-20",
@@ -493,10 +482,7 @@ export function PartnerApp({
         },
       });
       await refreshBrandData(client, brandKey);
-      setFeedback({
-        kind: "info",
-        text: `نتيجة مزامنة Partner A: ${res.outcome} — أصبحت «برمة لحم بلدي» 4,400 ر.ي في Partner A بينما تبقى 5,500 ر.ي في Partner B.`,
-      });
+      setFeedback({ kind: "info", text: `نتيجة مزامنة Partner A: ${res.outcome} — أصبحت «برمة لحم بلدي» 4,400 ر.ي في Partner A بينما تبقى 5,500 ر.ي في Partner B.` });
     } catch (err) {
       setFeedback({ kind: "error", text: err instanceof Error ? err.message : "فشلت مزامنة العرض." });
     } finally {
@@ -514,7 +500,7 @@ export function PartnerApp({
       await client.push_promotion_sync("partner_a", {
         idempotencyKey: `sync-promo-partner-a-expire-v${version}`,
         syncVersion: version,
-        tenantId: SHARED_ORDURA_IDS.tenantRaydan,
+        tenantId: primaryTenantId,
         action: "EXPIRE",
         promotion: {
           promotionId: "promo-raydan-burmah-20",
@@ -531,10 +517,7 @@ export function PartnerApp({
         },
       });
       await refreshBrandData(client, brandKey);
-      setFeedback({
-        kind: "info",
-        text: "تم إنهاء العرض في Partner A واستعادة السعر الطبيعي (5,500 ر.ي).",
-      });
+      setFeedback({ kind: "info", text: "تم إنهاء العرض في Partner A واستعادة السعر الطبيعي (5,500 ر.ي)." });
     } catch (err) {
       setFeedback({ kind: "error", text: err instanceof Error ? err.message : "فشل إنهاء العرض." });
     } finally {
@@ -550,7 +533,7 @@ export function PartnerApp({
       const stale = await client.push_promotion_sync(brandKey, {
         idempotencyKey: `stale-promo-${Date.now()}`,
         syncVersion: 1,
-        tenantId: SHARED_ORDURA_IDS.tenantRaydan,
+        tenantId: primaryTenantId,
         action: "UPSERT",
         promotion: {
           promotionId: "promo-raydan-burmah-20",
@@ -567,10 +550,7 @@ export function PartnerApp({
         },
       });
       await refreshBrandData(client, brandKey);
-      setFeedback({
-        kind: "info",
-        text: `نتيجة اختبار النسخة الأقدم على ${brandConfig.nameAr}: ${stale.outcome}. راجع سجل المزامنة أدناه.`,
-      });
+      setFeedback({ kind: "info", text: `نتيجة اختبار النسخة الأقدم على ${brandConfig.nameAr}: ${stale.outcome}. راجع سجل المزامنة أدناه.` });
     } finally {
       setIsSyncing(false);
     }
@@ -588,12 +568,7 @@ export function PartnerApp({
         items: [{ ...item, isAvailable: !item.isAvailable, syncVersion: nextVersion }],
       });
       await refreshBrandData(client, brandKey);
-      setFeedback({
-        kind: "info",
-        text: `تمت مزامنة توفر «${item.nameAr}» في ${brandConfig.nameAr} إلى: ${
-          !item.isAvailable ? "متاح" : "موقوف مؤقتاً"
-        }.`,
-      });
+      setFeedback({ kind: "info", text: `تمت مزامنة توفر «${item.nameAr}» في ${brandConfig.nameAr} إلى: ${!item.isAvailable ? "متاح" : "موقوف مؤقتاً"}.` });
     } finally {
       setIsSyncing(false);
     }
@@ -612,30 +587,30 @@ export function PartnerApp({
         items: [{ ...item, channelPriceMinor: base + deltaMinor, syncVersion: nextVersion }],
       });
       await refreshBrandData(client, brandKey);
-      setFeedback({
-        kind: "info",
-        text: `تم تحديث سعر قناة ${brandConfig.nameAr} للصنف «${item.nameAr}» (نسخة v${nextVersion}).`,
-      });
+      setFeedback({ kind: "info", text: `تم تحديث سعر قناة ${brandConfig.nameAr} للصنف «${item.nameAr}» (نسخة v${nextVersion}).` });
     } finally {
       setIsSyncing(false);
     }
   };
 
   return (
-    <div dir="rtl" className={`partner-shell ${brandConfig.themeClass}`}>
+    <div dir="rtl" className={`partner-shell pb-24 md:pb-8 ${brandConfig.themeClass}`}>
       <PartnerHeader
         brand={brandConfig}
         clientMode={client?.mode ?? "local"}
         bffMode={data?.mode}
         storage={data?.storage}
         customer={customer}
+        selectedCity={selectedCity}
+        selectedArea={selectedArea}
+        activeScreen={activeScreen}
+        onNavigate={setActiveScreen}
+        onOpenLocation={() => setLocationOpen(true)}
         onOpenAuth={() => {
           setAuthError(null);
           setAuthModalOpen(true);
         }}
         onLogout={() => void handleLogoutCustomer()}
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
         allowBrandSwitch={allowBrandSwitch}
         onSwitchBrand={handleSwitchBrand}
         cartItemCount={cartItemCount}
@@ -644,11 +619,11 @@ export function PartnerApp({
         onOpenCart={() => setCartOpen(true)}
       />
 
-      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6">
+      <main className="mx-auto max-w-6xl space-y-5 px-4 py-5">
         {feedback && (
           <div
             role={feedback.kind === "error" ? "alert" : "status"}
-            className={`rounded-xl border px-4 py-3 text-xs font-semibold ${
+            className={`rounded-2xl border px-4 py-3 text-xs font-semibold ${
               feedback.kind === "error"
                 ? "border-rose-300 bg-rose-50 text-rose-900"
                 : "border-emerald-300 bg-emerald-50 text-emerald-950"
@@ -659,28 +634,40 @@ export function PartnerApp({
         )}
 
         {!data ? (
-          <div className="partner-surface rounded-2xl p-8 text-center text-sm">
-            جاري تحميل بيانات {brandConfig.nameAr}...
+          <div className="partner-surface rounded-3xl p-10 text-center text-sm font-semibold">
+            جاري تحميل مطاعم {brandConfig.nameAr}...
           </div>
-        ) : activeTab === "menu" ? (
-          <MenuView
+        ) : activeScreen === "home" || activeScreen === "search" || activeScreen === "restaurants" ? (
+          <HomeView
+            brand={brandConfig}
             restaurants={data.restaurants}
-            selectedTenantId={activeRestaurant?.tenantId ?? selectedTenantId}
+            catalogs={data.catalogs}
+            promotions={data.promotions}
+            selectedCity={selectedCity}
+            selectedArea={selectedArea}
+            initialSearchMode={activeScreen === "search"}
+            onOpenRestaurant={handleOpenRestaurant}
+            onOpenLocation={() => setLocationOpen(true)}
+            onQuickSelectOffer={(tenantId, item) => {
+              handleOpenRestaurant(tenantId);
+              setDetailItem(item);
+            }}
+          />
+        ) : activeScreen === "restaurant" && activeRestaurant ? (
+          <RestaurantDetailView
+            restaurant={activeRestaurant}
             selectedBranchId={activeBranch?.branchId ?? selectedBranchId}
-            onSelectRestaurant={(tenantId, defaultBranchId) => {
-              setSelectedTenantId(tenantId);
-              setSelectedBranchId(defaultBranchId);
-              setCart([]);
-            }}
-            onSelectBranch={(branchId) => {
-              setSelectedBranchId(branchId);
-              setCart([]);
-            }}
             catalog={activeCatalog}
             promotions={activePromotions}
-            onAddToCart={handleAddToCart}
+            onBack={() => setActiveScreen("home")}
+            onSelectBranch={(bId) => {
+              setSelectedBranchId(bId);
+              setCart([]);
+            }}
+            onSelectItem={(item) => setDetailItem(item)}
+            onQuickAdd={(item) => handleAddToCart(item, [], 1)}
           />
-        ) : activeTab === "orders" ? (
+        ) : activeScreen === "orders" ? (
           <OrderTracker
             brand={brandConfig}
             orders={data.orders}
@@ -690,6 +677,23 @@ export function PartnerApp({
             onReplayDuplicate={(ref, dlvId) => void handleReplayOrRetry(ref, dlvId, true)}
             onRetryDelivery={(ref, dlvId) => void handleReplayOrRetry(ref, dlvId, false)}
             onRefreshReceipts={(ref) => void handleRefreshReceipts(ref)}
+          />
+        ) : activeScreen === "profile" ? (
+          <ProfileView
+            brand={brandConfig}
+            customer={customer}
+            selectedCity={selectedCity}
+            selectedArea={selectedArea}
+            orderCount={data.orders.length}
+            storage={data.storage}
+            onOpenAuth={() => {
+              setAuthError(null);
+              setAuthModalOpen(true);
+            }}
+            onLogout={() => void handleLogoutCustomer()}
+            onOpenLocation={() => setLocationOpen(true)}
+            onOpenOrders={() => setActiveScreen("orders")}
+            onOpenOps={() => setActiveScreen("ops")}
           />
         ) : (
           <PartnerOpsPanel
@@ -707,6 +711,35 @@ export function PartnerApp({
           />
         )}
       </main>
+
+      <BottomNav
+        activeScreen={activeScreen}
+        cartItemCount={cartItemCount}
+        orderCount={data?.orders.length ?? 0}
+        onNavigate={setActiveScreen}
+        onOpenCart={() => setCartOpen(true)}
+      />
+
+      <LocationModal
+        isOpen={locationOpen}
+        selectedCity={selectedCity}
+        selectedArea={selectedArea}
+        onApply={(c, a) => {
+          setSelectedCity(c);
+          setSelectedArea(a);
+          save_location(brandKey, c, a);
+        }}
+        onClose={() => setLocationOpen(false)}
+      />
+
+      <ItemDetailModal
+        item={detailItem}
+        promotions={activePromotions}
+        branchId={activeBranch?.branchId ?? selectedBranchId}
+        canOrderBranch={Boolean(activeBranch?.isActive)}
+        onAdd={(item, mods, qty) => handleAddToCart(item, mods, qty)}
+        onClose={() => setDetailItem(null)}
+      />
 
       <CartDrawer
         isOpen={cartOpen}

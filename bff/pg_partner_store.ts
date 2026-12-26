@@ -83,6 +83,8 @@ function map_catalog_row(row: Record<string, unknown>): PartnerCatalogItem {
     nameAr: String(row.name_ar),
     descriptionAr: row.description_ar === null ? null : String(row.description_ar),
     categoryAr: String(row.category_ar),
+    imageUrl: row.image_url === null || row.image_url === undefined ? null : String(row.image_url),
+    isPopular: Boolean(row.is_popular),
     basePriceMinor: to_num(row.base_price_minor),
     channelPriceMinor: row.channel_price_minor === null ? null : to_num(row.channel_price_minor),
     isPublished: Boolean(row.is_published),
@@ -250,7 +252,9 @@ export class PgPartnerStore implements PartnerBffStore {
     const pool = this.pools[brand];
     const [restRes, branchRes] = await Promise.all([
       pool.query(
-        `SELECT tenant_id, name_ar, cuisine_ar, delivery_fee_minor, estimated_minutes
+        `SELECT tenant_id, name_ar, cuisine_ar, description_ar, cover_image, logo_image,
+                city_ar, area_ar, rating_demo, rating_count_demo, is_open,
+                is_demo_unofficial, promo_tag_ar, delivery_fee_minor, estimated_minutes
          FROM partner_restaurants
          WHERE brand_key = $1
          ORDER BY tenant_id ASC`,
@@ -288,6 +292,22 @@ export class PgPartnerStore implements PartnerBffStore {
         tenantId,
         nameAr: String(row.name_ar),
         cuisineAr: String(row.cuisine_ar),
+        descriptionAr: row.description_ar ? String(row.description_ar) : undefined,
+        coverImage: row.cover_image ? String(row.cover_image) : undefined,
+        logoImage: row.logo_image ? String(row.logo_image) : undefined,
+        cityAr: row.city_ar ? String(row.city_ar) : undefined,
+        areaAr: row.area_ar ? String(row.area_ar) : undefined,
+        ratingDemo: row.rating_demo !== null && row.rating_demo !== undefined ? to_num(row.rating_demo) : undefined,
+        ratingCountDemo:
+          row.rating_count_demo !== null && row.rating_count_demo !== undefined
+            ? to_num(row.rating_count_demo)
+            : undefined,
+        isOpen: row.is_open === null || row.is_open === undefined ? true : Boolean(row.is_open),
+        isDemoUnofficial:
+          row.is_demo_unofficial === null || row.is_demo_unofficial === undefined
+            ? true
+            : Boolean(row.is_demo_unofficial),
+        promoTagAr: row.promo_tag_ar ? String(row.promo_tag_ar) : null,
         deliveryFeeMinor: to_num(row.delivery_fee_minor),
         estimatedMinutes: to_num(row.estimated_minutes),
         branches: branchesByTenant.get(tenantId) ?? [],
@@ -644,21 +664,24 @@ export class PgPartnerStore implements PartnerBffStore {
         await client.query(
           `INSERT INTO partner_catalog_items (
              brand_key, tenant_id, canonical_menu_item_id, internal_sku, external_item_id,
-             name_ar, description_ar, category_ar, base_price_minor, channel_price_minor,
+             name_ar, description_ar, category_ar, image_url, is_popular,
+             base_price_minor, channel_price_minor,
              is_published, is_available, branch_ids_json, modifiers_json, sync_version, updated_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15,NOW())
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16::jsonb,$17,NOW())
            ON CONFLICT (brand_key, tenant_id, canonical_menu_item_id) DO UPDATE SET
              internal_sku = EXCLUDED.internal_sku,
              external_item_id = EXCLUDED.external_item_id,
              name_ar = EXCLUDED.name_ar,
-             description_ar = EXCLUDED.description_ar,
+             description_ar = COALESCE(EXCLUDED.description_ar, partner_catalog_items.description_ar),
              category_ar = EXCLUDED.category_ar,
+             image_url = COALESCE(EXCLUDED.image_url, partner_catalog_items.image_url),
+             is_popular = (partner_catalog_items.is_popular OR EXCLUDED.is_popular),
              base_price_minor = EXCLUDED.base_price_minor,
              channel_price_minor = EXCLUDED.channel_price_minor,
              is_published = EXCLUDED.is_published,
              is_available = EXCLUDED.is_available,
              branch_ids_json = EXCLUDED.branch_ids_json,
-             modifiers_json = EXCLUDED.modifiers_json,
+             modifiers_json = CASE WHEN jsonb_array_length(EXCLUDED.modifiers_json) > 0 THEN EXCLUDED.modifiers_json ELSE partner_catalog_items.modifiers_json END,
              sync_version = EXCLUDED.sync_version,
              updated_at = NOW()`,
           [
@@ -670,6 +693,8 @@ export class PgPartnerStore implements PartnerBffStore {
             incoming.nameAr,
             incoming.descriptionAr,
             incoming.categoryAr,
+            incoming.imageUrl ?? null,
+            incoming.isPopular ?? false,
             incoming.basePriceMinor,
             incoming.channelPriceMinor,
             incoming.isPublished,

@@ -46,6 +46,16 @@ export interface PartnerApiConfig {
   readonly orduraIngestPath: string;
 }
 
+export interface PartnerLayoutConfig {
+  readonly homeSectionsOrder: readonly ("promo_banner" | "categories" | "offers" | "restaurants")[];
+  readonly restaurantCardVariant: "hero-large" | "compact-horizontal";
+  readonly promoBannerTitleAr: string;
+  readonly promoBannerSubtitleAr: string;
+  readonly promoBannerCtaAr: string;
+  readonly secondaryBannerTitleAr: string;
+  readonly secondaryBannerSubtitleAr: string;
+}
+
 export interface PartnerBrandConfig {
   readonly key: PartnerBrandKey;
   readonly sourceCode: "mock_partner_a" | "mock_partner_b";
@@ -56,6 +66,7 @@ export interface PartnerBrandConfig {
   readonly monogram: string;
   readonly logoPath: string;
   readonly colors: PartnerColorTokens;
+  readonly layout: PartnerLayoutConfig;
   readonly api: PartnerApiConfig;
   readonly payloadFormatLabelAr: string;
   readonly timezone: "Asia/Aden";

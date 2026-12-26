@@ -2,31 +2,37 @@ import type { PartnerBrandConfig } from "../../shared/brands";
 
 /**
  * Isolated brand configuration for Partner A (وصّلي التجريبي / Wasli Demo).
- *
- * Security boundary:
- * - Contains ONLY public display identity, color metadata, non-secret capability profile,
- *   and public API endpoint paths/env-key names.
- * - NEVER add webhook signing secrets or credentials to this file.
+ * Palette: Energetic Orange & White with large hero restaurant cards & prominent promo banners.
+ * ZERO secrets or commercial trademarks.
  */
 export const PARTNER_A_CONFIG: PartnerBrandConfig = {
   key: "partner_a",
   sourceCode: "mock_partner_a",
   nameAr: "وصّلي التجريبي",
   nameEn: "Wasli Demo",
-  taglineAr: "توصيل سريع للمطاعم اليمنية — قناة Partner A المحاكاة",
+  taglineAr: "أسرع توصيل لمطاعمك المفضلة في اليمن",
   simulationDisclaimerAr:
-    "تطبيق توصيل تجريبي لمحاكاة التكامل مع ORDURA (Partner A) — لا يمثل شركة توصيل تجارية قائمة.",
+    "تطبيق توصيل تجريبي (Partner A) — الأسماء والصور والأسعار توضيحية غير رسمية لمحاكاة التكامل مع ORDURA.",
   monogram: "وص",
   logoPath: "partners/partner_a/logo.svg",
   colors: {
-    canvas: "#f5faf7",
+    canvas: "#fffaf5",
     surface: "#ffffff",
-    headerBg: "#064e3b",
-    primary: "#047857",
-    primaryHover: "#065f46",
-    promoBg: "#fff1f2",
-    promoBadge: "#be123c",
-    textPrimary: "#10241c",
+    headerBg: "#ea580c",
+    primary: "#ea580c",
+    primaryHover: "#c2410c",
+    promoBg: "#fff7ed",
+    promoBadge: "#dc2626",
+    textPrimary: "#1f140d",
+  },
+  layout: {
+    homeSectionsOrder: ["promo_banner", "categories", "offers", "restaurants"],
+    restaurantCardVariant: "hero-large",
+    promoBannerTitleAr: "عروض وصّلي اليومية",
+    promoBannerSubtitleAr: "خصومات تجريبية حصرية تصل إلى 20% على المراسيم والمطاعم المختارة",
+    promoBannerCtaAr: "اكتشف العروض",
+    secondaryBannerTitleAr: "توصيل سريع لباب بيتك",
+    secondaryBannerSubtitleAr: "متابعة فورية للطلب مرتبطة مباشرةً بـ ORDURA Cashier",
   },
   api: {
     defaultBffBasePath: "/api/sim",
