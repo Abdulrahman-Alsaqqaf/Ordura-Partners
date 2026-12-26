@@ -185,6 +185,36 @@ export interface PartnerAuthResponse {
   readonly expiresAtIso: string;
 }
 
+export interface PartnerAddressDTO {
+  readonly addressId: string;
+  readonly brand: PartnerBrandKey;
+  readonly customerId: string;
+  readonly label: string;
+  readonly city: string;
+  readonly area: string;
+  readonly streetAddress: string;
+  readonly landmark: string;
+  readonly isDefault: boolean;
+  readonly createdAtIso: string;
+}
+
+export interface OrduraOrderStatusSyncPayload {
+  readonly idempotencyKey: string;
+  readonly externalOrderId: string;
+  readonly orduraOrderId: string;
+  readonly operationalStatus:
+    | "PENDING_RESTAURANT"
+    | "ACCEPTED"
+    | "PREPARING"
+    | "READY_FOR_PICKUP"
+    | "HANDED_TO_COURIER"
+    | "REJECTED"
+    | "CANCELLED_EXCEPTION";
+  readonly version: number;
+  readonly reason?: string | null;
+  readonly occurredAtIso: string;
+}
+
 export interface PartnerOrderRecord {
   readonly orderRef: string;
   readonly brand: PartnerBrandKey;
@@ -198,6 +228,8 @@ export interface PartnerOrderRecord {
   readonly customerPhone?: string | null;
   readonly deliveryAddress?: string | null;
   readonly notes?: string | null;
+  readonly orduraOperationalStatus?: string | null;
+  readonly orduraRejectReason?: string | null;
   readonly clientRequestId: string;
   readonly revisionSeq: number;
   readonly status: CanonicalOrderStatus;

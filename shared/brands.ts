@@ -61,10 +61,12 @@ export interface PartnerBrandConfig {
   readonly sourceCode: "mock_partner_a" | "mock_partner_b";
   readonly nameAr: string;
   readonly nameEn: string;
+  readonly shortNameAr: string;
   readonly taglineAr: string;
   readonly simulationDisclaimerAr: string;
   readonly monogram: string;
   readonly logoPath: string;
+  readonly iconDir: "wassily" | "luqmah";
   readonly colors: PartnerColorTokens;
   readonly layout: PartnerLayoutConfig;
   readonly api: PartnerApiConfig;

@@ -132,7 +132,7 @@ export function HomeView({
     >
       <img
         src="/images/feast_cover.jpg"
-        alt="أطباق يمنية توضيحية"
+        alt="أطباق يمنية شهية"
         className="absolute inset-0 h-full w-full object-cover opacity-22 mix-blend-luminosity"
       />
       <div className="relative flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center sm:p-7">
@@ -304,7 +304,7 @@ export function HomeView({
             </p>
             <div className="mt-auto flex items-center justify-between pt-2 text-[11px] font-semibold" style={{ color: "var(--p-text-secondary)" }}>
               <span className="tabular-nums">التوصيل: {format_yer_display(restaurant.deliveryFeeMinor)}</span>
-              <span>{itemCount} صنف · تجريبي</span>
+              <span>{itemCount} صنف</span>
             </div>
           </div>
         </button>
@@ -369,7 +369,7 @@ export function HomeView({
             المطاعم المتاحة ({filteredRestaurants.length})
           </h2>
           <p className="text-[11px]" style={{ color: "var(--p-text-secondary)" }}>
-            بيانات وقوائم وأسعار تجريبية غير رسمية بعملة الريال اليمني (ر.ي)
+            الأسعار بالريال اليمني (ر.ي) وتشمل خيارات الأحجام والإضافات
           </p>
         </div>
 

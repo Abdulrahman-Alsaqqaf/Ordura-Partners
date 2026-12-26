@@ -5,6 +5,8 @@ import {
   type CanonicalOrderStatus,
   type CatalogSyncPayload,
   type InboundSyncAuditEntry,
+  type OrduraOrderStatusSyncPayload,
+  type PartnerAddressDTO,
   type PartnerAuthResponse,
   type PartnerBranchStore,
   type PartnerCatalogItem,
@@ -157,6 +159,14 @@ function map_order_row(
     customerName: row.customer_name === null ? null : String(row.customer_name),
     customerPhone: row.customer_phone === null ? null : String(row.customer_phone),
     deliveryAddress: row.delivery_address === null ? null : String(row.delivery_address),
+    orduraOperationalStatus:
+      row.ordura_operational_status === null || row.ordura_operational_status === undefined
+        ? null
+        : String(row.ordura_operational_status),
+    orduraRejectReason:
+      row.ordura_reject_reason === null || row.ordura_reject_reason === undefined
+        ? null
+        : String(row.ordura_reject_reason),
     clientRequestId: String(row.client_request_id),
     revisionSeq: to_num(row.revision_seq),
     status: String(row.status) as CanonicalOrderStatus,
@@ -187,6 +197,34 @@ function map_customer_row(row: Record<string, unknown>): PartnerCustomerDTO {
       row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
   };
 }
+
+function map_address_row(row: Record<string, unknown>): PartnerAddressDTO {
+  return {
+    addressId: String(row.address_id),
+    brand: String(row.brand_key) as PartnerBrandKey,
+    customerId: String(row.customer_id),
+    label: String(row.label),
+    city: String(row.city),
+    area: String(row.area ?? ""),
+    streetAddress: String(row.street_address),
+    landmark: String(row.landmark ?? ""),
+    isDefault: Boolean(row.is_default),
+    createdAtIso:
+      row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+  };
+}
+
+const ORDURA_OPS_TO_CANONICAL: Readonly<
+  Record<OrduraOrderStatusSyncPayload["operationalStatus"], CanonicalOrderStatus>
+> = {
+  PENDING_RESTAURANT: "NEW",
+  ACCEPTED: "PENDING_CONFIRMATION",
+  PREPARING: "PREPARING",
+  READY_FOR_PICKUP: "READY",
+  HANDED_TO_COURIER: "OUT_FOR_DELIVERY",
+  REJECTED: "CANCELLED",
+  CANCELLED_EXCEPTION: "CANCELLED",
+};
 
 export class PgPartnerStore implements PartnerBffStore {
   readonly mode: PartnerBffMode;
@@ -586,6 +624,313 @@ export class PgPartnerStore implements PartnerBffStore {
     );
     const row = res.rows[0];
     return row ? map_customer_row(row) : null;
+  }
+
+  async update_customer_profile(
+    brand: PartnerBrandKey,
+    customerId: string,
+    input: { readonly fullName?: string; readonly deliveryAddress?: string },
+  ): Promise<PartnerCustomerDTO> {
+    const sets: string[] = ["updated_at = NOW()"];
+    const vals: unknown[] = [brand, customerId];
+    if (typeof input.fullName === "string") {
+      const cleaned = input.fullName.trim();
+      if (cleaned.length < 2) {
+        throw new PartnerStoreError("INVALID_NAME", 422, "الاسم يجب أن يكون حرفين على الأقل.");
+      }
+      vals.push(cleaned);
+      sets.push(`full_name = $${vals.length}`);
+    }
+    if (typeof input.deliveryAddress === "string") {
+      vals.push(input.deliveryAddress.trim());
+      sets.push(`delivery_address = $${vals.length}`);
+    }
+    const res = await this.pools[brand].query(
+      `UPDATE partner_customers
+       SET ${sets.join(", ")}
+       WHERE brand_key = $1 AND customer_id = $2
+       RETURNING customer_id, brand_key, full_name, phone, delivery_address, created_at`,
+      vals,
+    );
+    const row = res.rows[0];
+    if (!row) {
+      throw new PartnerStoreError("CUSTOMER_NOT_FOUND", 404, "الحساب غير موجود.");
+    }
+    return map_customer_row(row);
+  }
+
+  async list_customer_addresses(
+    brand: PartnerBrandKey,
+    customerId: string,
+  ): Promise<readonly PartnerAddressDTO[]> {
+    const res = await this.pools[brand].query(
+      `SELECT * FROM partner_customer_addresses
+       WHERE brand_key = $1 AND customer_id = $2
+       ORDER BY is_default DESC, created_at DESC`,
+      [brand, customerId],
+    );
+    return res.rows.map(map_address_row);
+  }
+
+  async create_customer_address(
+    brand: PartnerBrandKey,
+    customerId: string,
+    input: {
+      readonly label: string;
+      readonly city: string;
+      readonly area?: string;
+      readonly streetAddress: string;
+      readonly landmark?: string;
+      readonly isDefault?: boolean;
+    },
+  ): Promise<PartnerAddressDTO> {
+    const label = (input.label ?? "").trim();
+    const city = (input.city ?? "").trim();
+    const area = (input.area ?? "").trim();
+    const streetAddress = (input.streetAddress ?? "").trim();
+    const landmark = (input.landmark ?? "").trim();
+    if (!label || !city || streetAddress.length < 2) {
+      throw new PartnerStoreError(
+        "INVALID_ADDRESS",
+        422,
+        "يرجى إدخال اسم العنوان والمدينة وتفاصيل الشارع.",
+      );
+    }
+    const client = await this.pools[brand].connect();
+    try {
+      await client.query("BEGIN");
+      const countRes = await client.query(
+        `SELECT COUNT(*)::int AS cnt FROM partner_customer_addresses
+         WHERE brand_key = $1 AND customer_id = $2`,
+        [brand, customerId],
+      );
+      const makeDefault = Boolean(input.isDefault) || to_num(countRes.rows[0]?.cnt ?? 0) === 0;
+      if (makeDefault) {
+        await client.query(
+          `UPDATE partner_customer_addresses SET is_default = FALSE
+           WHERE brand_key = $1 AND customer_id = $2`,
+          [brand, customerId],
+        );
+      }
+      const addressId = randomUUID();
+      const ins = await client.query(
+        `INSERT INTO partner_customer_addresses (
+           address_id, brand_key, customer_id, label, city, area,
+           street_address, landmark, is_default
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         RETURNING *`,
+        [addressId, brand, customerId, label, city, area, streetAddress, landmark, makeDefault],
+      );
+      if (makeDefault) {
+        const formatted = [city, area, streetAddress].filter(Boolean).join(" — ");
+        await client.query(
+          `UPDATE partner_customers SET delivery_address = $3, updated_at = NOW()
+           WHERE brand_key = $1 AND customer_id = $2`,
+          [brand, customerId, formatted],
+        );
+      }
+      await client.query("COMMIT");
+      return map_address_row(ins.rows[0]);
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async update_customer_address(
+    brand: PartnerBrandKey,
+    customerId: string,
+    addressId: string,
+    input: {
+      readonly label?: string;
+      readonly city?: string;
+      readonly area?: string;
+      readonly streetAddress?: string;
+      readonly landmark?: string;
+      readonly isDefault?: boolean;
+    },
+  ): Promise<PartnerAddressDTO> {
+    const client = await this.pools[brand].connect();
+    try {
+      await client.query("BEGIN");
+      const existingRes = await client.query(
+        `SELECT * FROM partner_customer_addresses
+         WHERE brand_key = $1 AND customer_id = $2 AND address_id = $3
+         FOR UPDATE`,
+        [brand, customerId, addressId],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new PartnerStoreError("ADDRESS_NOT_FOUND", 404, "العنوان غير موجود.");
+      }
+      const label = (input.label ?? String(existing.label)).trim();
+      const city = (input.city ?? String(existing.city)).trim();
+      const area = (input.area ?? String(existing.area ?? "")).trim();
+      const streetAddress = (input.streetAddress ?? String(existing.street_address)).trim();
+      const landmark = (input.landmark ?? String(existing.landmark ?? "")).trim();
+      const isDefault =
+        input.isDefault !== undefined ? Boolean(input.isDefault) : Boolean(existing.is_default);
+      if (isDefault) {
+        await client.query(
+          `UPDATE partner_customer_addresses SET is_default = FALSE
+           WHERE brand_key = $1 AND customer_id = $2 AND address_id <> $3`,
+          [brand, customerId, addressId],
+        );
+      }
+      const upd = await client.query(
+        `UPDATE partner_customer_addresses
+         SET label = $4, city = $5, area = $6, street_address = $7,
+             landmark = $8, is_default = $9, updated_at = NOW()
+         WHERE brand_key = $1 AND customer_id = $2 AND address_id = $3
+         RETURNING *`,
+        [brand, customerId, addressId, label, city, area, streetAddress, landmark, isDefault],
+      );
+      if (isDefault) {
+        const formatted = [city, area, streetAddress].filter(Boolean).join(" — ");
+        await client.query(
+          `UPDATE partner_customers SET delivery_address = $3, updated_at = NOW()
+           WHERE brand_key = $1 AND customer_id = $2`,
+          [brand, customerId, formatted],
+        );
+      }
+      await client.query("COMMIT");
+      return map_address_row(upd.rows[0]);
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async delete_customer_address(
+    brand: PartnerBrandKey,
+    customerId: string,
+    addressId: string,
+  ): Promise<void> {
+    const res = await this.pools[brand].query(
+      `DELETE FROM partner_customer_addresses
+       WHERE brand_key = $1 AND customer_id = $2 AND address_id = $3`,
+      [brand, customerId, addressId],
+    );
+    if ((res.rowCount ?? 0) === 0) {
+      throw new PartnerStoreError("ADDRESS_NOT_FOUND", 404, "العنوان غير موجود.");
+    }
+  }
+
+  async apply_ordura_order_status_sync(
+    brand: PartnerBrandKey,
+    payload: OrduraOrderStatusSyncPayload,
+  ): Promise<{ readonly outcome: InboundSyncAuditEntry["outcome"]; readonly orderRef: string | null }> {
+    const nowIso = payload.occurredAtIso || this.nowFn().toISOString();
+    const client = await this.pools[brand].connect();
+    try {
+      await client.query("BEGIN");
+      const claim = await client.query(
+        `INSERT INTO partner_sync_idempotency_keys (
+           brand_key, idempotency_key, entity_type, tenant_id, sync_version, outcome
+         ) VALUES ($1, $2, 'ORDER_STATUS', $3, $4, 'PENDING')
+         ON CONFLICT (brand_key, idempotency_key) DO NOTHING
+         RETURNING idempotency_key`,
+        [brand, payload.idempotencyKey, payload.orduraOrderId, payload.version],
+      );
+      if ((claim.rowCount ?? 0) === 0) {
+        await client.query("COMMIT");
+        return { outcome: "DUPLICATE_IGNORED", orderRef: payload.externalOrderId };
+      }
+
+      const orderRes = await client.query(
+        `SELECT * FROM partner_orders
+         WHERE brand_key = $1 AND order_ref = $2
+         FOR UPDATE`,
+        [brand, payload.externalOrderId],
+      );
+      const orderRow = orderRes.rows[0];
+      if (!orderRow) {
+        await client.query(
+          `UPDATE partner_sync_idempotency_keys SET outcome = 'STALE_VERSION_IGNORED'
+           WHERE brand_key = $1 AND idempotency_key = $2`,
+          [brand, payload.idempotencyKey],
+        );
+        await client.query("COMMIT");
+        return { outcome: "STALE_VERSION_IGNORED", orderRef: null };
+      }
+
+      const entityKey = `order_ops:${payload.externalOrderId}`;
+      await client.query(
+        `INSERT INTO partner_entity_sync_versions (brand_key, entity_key, sync_version)
+         VALUES ($1, $2, 0)
+         ON CONFLICT (brand_key, entity_key) DO NOTHING`,
+        [brand, entityKey],
+      );
+      const verRes = await client.query(
+        `SELECT sync_version FROM partner_entity_sync_versions
+         WHERE brand_key = $1 AND entity_key = $2
+         FOR UPDATE`,
+        [brand, entityKey],
+      );
+      const prevVersion = to_num(verRes.rows[0]?.sync_version ?? 0);
+      if (payload.version < prevVersion) {
+        await client.query(
+          `UPDATE partner_sync_idempotency_keys SET outcome = 'STALE_VERSION_IGNORED'
+           WHERE brand_key = $1 AND idempotency_key = $2`,
+          [brand, payload.idempotencyKey],
+        );
+        await client.query("COMMIT");
+        return { outcome: "STALE_VERSION_IGNORED", orderRef: payload.externalOrderId };
+      }
+
+      const nextStatus = ORDURA_OPS_TO_CANONICAL[payload.operationalStatus];
+      const sourceStatusRaw = map_status_for_partner(brand, nextStatus);
+      const prevTimeline = Array.isArray(orderRow.status_timeline_json)
+        ? (orderRow.status_timeline_json as PartnerOrderRecord["statusTimeline"])
+        : [];
+      const nextTimeline = [...prevTimeline, { status: nextStatus, sourceStatusRaw, atIso: nowIso }];
+      const nextRev = to_num(orderRow.revision_seq) + 1;
+
+      await client.query(
+        `UPDATE partner_orders
+         SET status = $3,
+             source_status_raw = $4,
+             revision_seq = $5,
+             status_timeline_json = $6::jsonb,
+             ordura_operational_status = $7,
+             ordura_reject_reason = $8,
+             updated_at_iso = $9
+         WHERE brand_key = $1 AND order_ref = $2`,
+        [
+          brand,
+          payload.externalOrderId,
+          nextStatus,
+          sourceStatusRaw,
+          nextRev,
+          JSON.stringify(nextTimeline),
+          payload.operationalStatus,
+          payload.reason ?? null,
+          nowIso,
+        ],
+      );
+      await client.query(
+        `UPDATE partner_entity_sync_versions
+         SET sync_version = $3, updated_at = NOW()
+         WHERE brand_key = $1 AND entity_key = $2`,
+        [brand, entityKey, payload.version],
+      );
+      await client.query(
+        `UPDATE partner_sync_idempotency_keys SET outcome = 'APPLIED'
+         WHERE brand_key = $1 AND idempotency_key = $2`,
+        [brand, payload.idempotencyKey],
+      );
+      await client.query("COMMIT");
+      return { outcome: "APPLIED", orderRef: payload.externalOrderId };
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   // --- Atomic Inbound Sync Receivers (`ORDURA -> Partner`) ---

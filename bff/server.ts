@@ -5,6 +5,7 @@ import { is_partner_brand_key, PARTNER_BRANDS, type PartnerBrandKey } from "../s
 import type {
   CanonicalOrderStatus,
   CatalogSyncPayload,
+  OrduraOrderStatusSyncPayload,
   PartnerCustomerDTO,
   PromotionSyncPayload,
 } from "../shared/models.ts";
@@ -75,7 +76,7 @@ function build_cors_headers(
   return {
     "Access-Control-Allow-Origin": origin,
     Vary: "Origin",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Partner-Sync-Token, Authorization",
   };
 }
@@ -312,6 +313,96 @@ export function create_partner_sim_server(options?: {
         return;
       }
 
+      if (method === "PATCH" && subPath === "/customers/me") {
+        const customer = await resolve_optional_customer(store, brand, req);
+        if (!customer) {
+          send_json(req, res, 401, { error: "UNAUTHORIZED_SESSION" }, allowedOrigins);
+          return;
+        }
+        if (!store.update_customer_profile) {
+          send_json(req, res, 501, { error: "PROFILE_UPDATE_UNAVAILABLE" }, allowedOrigins);
+          return;
+        }
+        const body = await read_json_body<{ fullName?: string; deliveryAddress?: string }>(req);
+        const updated = await store.update_customer_profile(brand, customer.customerId, body);
+        send_json(req, res, 200, { customer: updated }, allowedOrigins);
+        return;
+      }
+
+      if (method === "GET" && subPath === "/customers/me/addresses") {
+        const customer = await resolve_optional_customer(store, brand, req);
+        if (!customer) {
+          send_json(req, res, 401, { error: "UNAUTHORIZED_SESSION" }, allowedOrigins);
+          return;
+        }
+        if (!store.list_customer_addresses) {
+          send_json(req, res, 200, { addresses: [] }, allowedOrigins);
+          return;
+        }
+        const addresses = await store.list_customer_addresses(brand, customer.customerId);
+        send_json(req, res, 200, { addresses }, allowedOrigins);
+        return;
+      }
+
+      if (method === "POST" && subPath === "/customers/me/addresses") {
+        const customer = await resolve_optional_customer(store, brand, req);
+        if (!customer) {
+          send_json(req, res, 401, { error: "UNAUTHORIZED_SESSION" }, allowedOrigins);
+          return;
+        }
+        if (!store.create_customer_address) {
+          send_json(req, res, 501, { error: "ADDRESSES_REQUIRE_PG" }, allowedOrigins);
+          return;
+        }
+        const body = await read_json_body<{
+          label: string;
+          city: string;
+          area?: string;
+          streetAddress: string;
+          landmark?: string;
+          isDefault?: boolean;
+        }>(req);
+        const address = await store.create_customer_address(brand, customer.customerId, body);
+        send_json(req, res, 201, { address }, allowedOrigins);
+        return;
+      }
+
+      const addrMatch = /^\/customers\/me\/addresses\/([^/]+)$/.exec(subPath);
+      if (addrMatch && addrMatch[1]) {
+        const customer = await resolve_optional_customer(store, brand, req);
+        if (!customer) {
+          send_json(req, res, 401, { error: "UNAUTHORIZED_SESSION" }, allowedOrigins);
+          return;
+        }
+        const addrId = decodeURIComponent(addrMatch[1]);
+        if (method === "PATCH") {
+          if (!store.update_customer_address) {
+            send_json(req, res, 501, { error: "ADDRESSES_REQUIRE_PG" }, allowedOrigins);
+            return;
+          }
+          const body = await read_json_body<{
+            label?: string;
+            city?: string;
+            area?: string;
+            streetAddress?: string;
+            landmark?: string;
+            isDefault?: boolean;
+          }>(req);
+          const address = await store.update_customer_address(brand, customer.customerId, addrId, body);
+          send_json(req, res, 200, { address }, allowedOrigins);
+          return;
+        }
+        if (method === "DELETE") {
+          if (!store.delete_customer_address) {
+            send_json(req, res, 501, { error: "ADDRESSES_REQUIRE_PG" }, allowedOrigins);
+            return;
+          }
+          await store.delete_customer_address(brand, customer.customerId, addrId);
+          send_json(req, res, 200, { ok: true }, allowedOrigins);
+          return;
+        }
+      }
+
       if (method === "GET" && subPath === "/customers/me/orders") {
         const customer = await resolve_optional_customer(store, brand, req);
         if (!customer) {
@@ -413,6 +504,17 @@ export function create_partner_sim_server(options?: {
         if (method === "POST" && subPath === "/sync/promotions") {
           const body = await read_json_body<PromotionSyncPayload>(req);
           const result = await store.apply_promotion_sync(brand, body);
+          send_json(req, res, 200, result, allowedOrigins);
+          return;
+        }
+
+        if (method === "POST" && subPath === "/sync/order-status") {
+          if (!store.apply_ordura_order_status_sync) {
+            send_json(req, res, 501, { error: "ORDER_STATUS_SYNC_REQUIRES_PG" }, allowedOrigins);
+            return;
+          }
+          const body = await read_json_body<OrduraOrderStatusSyncPayload>(req);
+          const result = await store.apply_ordura_order_status_sync(brand, body);
           send_json(req, res, 200, result, allowedOrigins);
           return;
         }

@@ -133,6 +133,23 @@ CREATE TABLE IF NOT EXISTS partner_customer_sessions (
 CREATE INDEX IF NOT EXISTS idx_partner_sessions_customer
   ON partner_customer_sessions (customer_id, expires_at);
 
+CREATE TABLE IF NOT EXISTS partner_customer_addresses (
+  address_id UUID PRIMARY KEY,
+  brand_key TEXT NOT NULL CHECK (brand_key IN ('partner_a', 'partner_b')),
+  customer_id UUID NOT NULL REFERENCES partner_customers (customer_id) ON DELETE CASCADE,
+  label TEXT NOT NULL CHECK (length(btrim(label)) >= 1),
+  city TEXT NOT NULL CHECK (length(btrim(city)) >= 1),
+  area TEXT NOT NULL DEFAULT '',
+  street_address TEXT NOT NULL CHECK (length(btrim(street_address)) >= 2),
+  landmark TEXT NOT NULL DEFAULT '',
+  is_default BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_partner_addresses_customer
+  ON partner_customer_addresses (brand_key, customer_id, is_default DESC, created_at DESC);
+
 CREATE SEQUENCE IF NOT EXISTS partner_order_seq START WITH 1001 INCREMENT BY 1;
 
 CREATE TABLE IF NOT EXISTS partner_orders (
@@ -172,6 +189,9 @@ CREATE TABLE IF NOT EXISTS partner_orders (
   updated_at_iso TEXT NOT NULL,
   UNIQUE (brand_key, client_request_id)
 );
+
+ALTER TABLE partner_orders ADD COLUMN IF NOT EXISTS ordura_operational_status TEXT;
+ALTER TABLE partner_orders ADD COLUMN IF NOT EXISTS ordura_reject_reason TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_partner_orders_placed
   ON partner_orders (brand_key, placed_at_iso DESC);

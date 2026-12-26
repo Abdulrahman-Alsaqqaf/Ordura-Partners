@@ -1,7 +1,7 @@
-import { Minus, Plus, Send, ShoppingBag, Trash2, X } from "lucide-react";
-import type { PartnerBrandKey } from "../../shared/brands";
+import { MapPin, Minus, Plus, Send, ShoppingBag, Trash2, WifiOff, X } from "lucide-react";
 import type {
   CartSelection,
+  PartnerAddressDTO,
   PartnerCatalogItem,
   PartnerCustomerDTO,
   PartnerPromotion,
@@ -10,19 +10,18 @@ import { compute_cart_totals, format_yer_display } from "../../shared/pricing";
 
 interface CartDrawerProps {
   readonly isOpen: boolean;
-  readonly brandKey: PartnerBrandKey;
+  readonly isOnline: boolean;
   readonly restaurantNameAr: string;
   readonly branchNameAr: string;
   readonly branchId: string;
   readonly deliveryFeeMinor: number;
   readonly customer?: PartnerCustomerDTO | null;
+  readonly addresses: readonly PartnerAddressDTO[];
   readonly deliveryAddress: string;
   readonly onChangeDeliveryAddress: (val: string) => void;
   readonly selections: readonly CartSelection[];
   readonly catalog: readonly PartnerCatalogItem[];
   readonly promotions: readonly PartnerPromotion[];
-  readonly omitPartnerBNoticeId: boolean;
-  readonly onToggleOmitNoticeId: (next: boolean) => void;
   readonly isSubmitting: boolean;
   readonly onUpdateQuantity: (index: number, delta: number) => void;
   readonly onRemoveLine: (index: number) => void;
@@ -32,19 +31,18 @@ interface CartDrawerProps {
 
 export function CartDrawer({
   isOpen,
-  brandKey,
+  isOnline,
   restaurantNameAr,
   branchNameAr,
   branchId,
   deliveryFeeMinor,
   customer,
+  addresses,
   deliveryAddress,
   onChangeDeliveryAddress,
   selections,
   catalog,
   promotions,
-  omitPartnerBNoticeId,
-  onToggleOmitNoticeId,
   isSubmitting,
   onUpdateQuantity,
   onRemoveLine,
@@ -110,7 +108,7 @@ export function CartDrawer({
             <div className="partner-surface-subtle rounded-2xl p-6 text-center text-sm">
               <p className="font-semibold">سلتك فارغة حالياً</p>
               <p className="mt-1 text-xs" style={{ color: "var(--p-text-secondary)" }}>
-                أضف أصنافاً من القائمة لتجربة إنشاء الطلب وإرساله عبر مسار ORDURA المعتمد.
+                تصفّح المطاعم وأضف وجباتك المفضلة لإتمام الطلب بكل سهولة.
               </p>
             </div>
           ) : computationError ? (
@@ -133,7 +131,7 @@ export function CartDrawer({
                     )}
                     {line.promotionId && (
                       <span className="partner-promo-badge mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold">
-                        سعر عرض مخصص
+                        سعر عرض
                       </span>
                     )}
                   </div>
@@ -180,39 +178,79 @@ export function CartDrawer({
           className="space-y-3 border-t p-5"
           style={{ borderColor: "var(--p-border)", backgroundColor: "var(--p-surface-subtle)" }}
         >
+          {!isOnline && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-950"
+            >
+              <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>لا يوجد اتصال بالإنترنت — لا يمكن تأكيد الطلب حتى يعود الاتصال.</span>
+            </div>
+          )}
+
           <div className="space-y-2 text-xs">
             {customer && (
               <p className="font-semibold">
-                العميل: <strong>{customer.fullName}</strong> ({customer.phone})
+                المستلم: <strong>{customer.fullName}</strong> ({customer.phone})
               </p>
             )}
+
+            {addresses.length > 0 && (
+              <div className="space-y-1">
+                <span className="font-semibold">اختر من عناوينك المحفوظة:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {addresses.map((addr) => {
+                    const formatted = [addr.city, addr.area, addr.streetAddress]
+                      .filter(Boolean)
+                      .join(" — ");
+                    const selected = deliveryAddress === formatted;
+                    return (
+                      <button
+                        key={addr.addressId}
+                        type="button"
+                        onClick={() => onChangeDeliveryAddress(formatted)}
+                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition"
+                        style={
+                          selected
+                            ? {
+                                backgroundColor: "var(--p-primary)",
+                                borderColor: "var(--p-primary)",
+                                color: "#fff",
+                              }
+                            : { backgroundColor: "#fff", borderColor: "var(--p-border)" }
+                        }
+                      >
+                        <MapPin className="h-3 w-3" aria-hidden="true" />
+                        <span>{addr.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <label className="block space-y-1">
               <span className="font-semibold">عنوان التوصيل</span>
               <input
                 type="text"
                 value={deliveryAddress}
                 onChange={(e) => onChangeDeliveryAddress(e.target.value)}
-                placeholder="أدخل عنوان التوصيل (مثال: عدن — كريتر — شارع الملكة أروى)"
-                className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs outline-none"
+                placeholder="المدينة — المنطقة — اسم الشارع أو رقم المبنى"
+                className="w-full rounded-lg border bg-white px-2.5 py-2 text-xs outline-none"
                 style={{ borderColor: "var(--p-border)" }}
               />
             </label>
-            <div className="flex items-center justify-between rounded-lg border bg-white px-2.5 py-1.5 text-[11px]" style={{ borderColor: "var(--p-border)" }}>
-              <span className="font-semibold">طريقة الدفع (محاكاة)</span>
-              <span className="font-bold" style={{ color: "var(--p-primary)" }}>الدفع عند الاستلام</span>
+
+            <div
+              className="flex items-center justify-between rounded-lg border bg-white px-3 py-2 text-xs"
+              style={{ borderColor: "var(--p-border)" }}
+            >
+              <span className="font-semibold">طريقة الدفع</span>
+              <span className="font-bold" style={{ color: "var(--p-primary)" }}>
+                الدفع عند الاستلام
+              </span>
             </div>
           </div>
-
-          {brandKey === "partner_b" && (
-            <label className="flex cursor-pointer items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={omitPartnerBNoticeId}
-                onChange={(e) => onToggleOmitNoticeId(e.target.checked)}
-              />
-              <span>اختبار Partner B بدون `notice_id` (مسار التوافق البديل في ORDURA)</span>
-            </label>
-          )}
 
           {computedTotals && (
             <dl className="space-y-1.5 text-xs">
@@ -224,7 +262,7 @@ export function CartDrawer({
               </div>
               {computedTotals.discountMinor > 0 && (
                 <div className="flex justify-between font-bold" style={{ color: "var(--p-promo-badge)" }}>
-                  <dt>خصم العروض المخصصة</dt>
+                  <dt>الخصم</dt>
                   <dd className="tabular-nums">-{format_yer_display(computedTotals.discountMinor)}</dd>
                 </div>
               )}
@@ -248,12 +286,18 @@ export function CartDrawer({
 
           <button
             type="button"
-            disabled={!computedTotals || isSubmitting}
+            disabled={!computedTotals || isSubmitting || !isOnline}
             onClick={onSubmitOrder}
             className="partner-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
-            <span>{isSubmitting ? "جاري إرسال الطلب إلى ORDURA..." : "تأكيد وإرسال الطلب"}</span>
+            <span>
+              {!isOnline
+                ? "بانتظار عودة الاتصال بالإنترنت"
+                : isSubmitting
+                  ? "جاري إرسال طلبك..."
+                  : "تأكيد وإرسال الطلب"}
+            </span>
           </button>
         </div>
       </div>

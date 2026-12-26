@@ -1,20 +1,20 @@
 import type { PartnerBrandConfig } from "../../shared/brands";
 
 /**
- * Isolated brand configuration for Partner A (وصّلي التجريبي / Wasli Demo).
- * Palette: Energetic Orange & White with large hero restaurant cards & prominent promo banners.
- * ZERO secrets or commercial trademarks.
+ * Isolated brand configuration for Partner A (وصّلي / Wassily).
+ * Palette: Energetic Orange & White with prominent daily banners & hero restaurant cards.
  */
 export const PARTNER_A_CONFIG: PartnerBrandConfig = {
   key: "partner_a",
   sourceCode: "mock_partner_a",
-  nameAr: "وصّلي التجريبي",
-  nameEn: "Wasli Demo",
+  nameAr: "وصّلي",
+  nameEn: "Wassily",
+  shortNameAr: "وصّلي",
   taglineAr: "أسرع توصيل لمطاعمك المفضلة في اليمن",
-  simulationDisclaimerAr:
-    "تطبيق توصيل تجريبي (Partner A) — الأسماء والصور والأسعار توضيحية غير رسمية لمحاكاة التكامل مع ORDURA.",
+  simulationDisclaimerAr: "",
   monogram: "وص",
   logoPath: "partners/partner_a/logo.svg",
+  iconDir: "wassily",
   colors: {
     canvas: "#fffaf5",
     surface: "#ffffff",
@@ -29,10 +29,10 @@ export const PARTNER_A_CONFIG: PartnerBrandConfig = {
     homeSectionsOrder: ["promo_banner", "categories", "offers", "restaurants"],
     restaurantCardVariant: "hero-large",
     promoBannerTitleAr: "عروض وصّلي اليومية",
-    promoBannerSubtitleAr: "خصومات تجريبية حصرية تصل إلى 20% على المراسيم والمطاعم المختارة",
+    promoBannerSubtitleAr: "توصيل سريع وخصومات يومية حصرية من أشهر المطابخ اليمنية",
     promoBannerCtaAr: "اكتشف العروض",
-    secondaryBannerTitleAr: "توصيل سريع لباب بيتك",
-    secondaryBannerSubtitleAr: "متابعة فورية للطلب مرتبطة مباشرةً بـ ORDURA Cashier",
+    secondaryBannerTitleAr: "وجبتك تصل ساخنة لباب بيتك",
+    secondaryBannerSubtitleAr: "اطلب الآن وتابع تجهيز طلبك خطوةً بخطوة لحظياً",
   },
   api: {
     defaultBffBasePath: "/api/sim",
@@ -54,10 +54,10 @@ export const PARTNER_A_CONFIG: PartnerBrandConfig = {
     supportsReconciliationPull: true,
   },
   statusLabelsAr: {
-    ORDER_CREATED: "تم استلام الطلب",
-    STORE_ACCEPTED: "قبِل المطعم الطلب",
+    ORDER_CREATED: "تم استلام طلبك",
+    STORE_ACCEPTED: "قبل المطعم طلبك",
     KITCHEN_PREPARING: "قيد التحضير في المطبخ",
-    READY_FOR_COURIER: "جاهز لاستلام المندوب",
+    READY_FOR_COURIER: "جاهز للاستلام",
     COURIER_PICKED_UP: "في الطريق إليك",
     DELIVERED_TO_CUSTOMER: "تم التوصيل",
     ORDER_CANCELLED: "تم إلغاء الطلب",

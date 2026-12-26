@@ -67,17 +67,12 @@ export function RestaurantDetailView({
           <div className="absolute inset-x-4 bottom-4 flex items-end gap-3 text-white">
             <img
               src={restaurant.logoImage || restaurant.coverImage || "/images/yemeni_mandi.jpg"}
-              alt={`شعار توضيحي ${restaurant.nameAr}`}
+              alt={`شعار ${restaurant.nameAr}`}
               className="h-16 w-16 shrink-0 rounded-2xl border-2 border-white object-cover shadow-lg sm:h-20 sm:w-20"
             />
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-black sm:text-2xl">{restaurant.nameAr}</h2>
-                {restaurant.isDemoUnofficial !== false && (
-                  <span className="rounded-full bg-amber-300/95 px-2 py-0.5 text-[10px] font-extrabold text-amber-950">
-                    بيانات تجريبية غير رسمية
-                  </span>
-                )}
               </div>
               <p className="line-clamp-1 text-xs text-white/90">
                 {restaurant.descriptionAr || restaurant.cuisineAr}
@@ -93,7 +88,7 @@ export function RestaurantDetailView({
               <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1 text-amber-900">
                 <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" aria-hidden="true" />
                 <span className="tabular-nums">{restaurant.ratingDemo.toFixed(1)}</span>
-                <span className="font-normal opacity-75">({restaurant.ratingCountDemo ?? 100}+ تجريبي)</span>
+                <span className="font-normal opacity-75">({restaurant.ratingCountDemo ?? 100}+ تقييم)</span>
               </span>
             )}
             <span className="inline-flex items-center gap-1">

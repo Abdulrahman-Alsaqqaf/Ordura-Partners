@@ -1,7 +1,5 @@
 import {
-  Activity,
-  AlertTriangle,
-  ArrowLeftRight,
+  Download,
   Home,
   LogOut,
   MapPin,
@@ -9,20 +7,19 @@ import {
   ShoppingBag,
   Truck,
   User,
+  WifiOff,
 } from "lucide-react";
-import type { PartnerBrandConfig, PartnerBrandKey } from "../../shared/brands";
+import type { PartnerBrandConfig } from "../../shared/brands";
 import type { PartnerCustomerDTO } from "../../shared/models";
 import { format_yer_display } from "../../shared/pricing";
-import type { PartnerClientMode } from "../api/partner_api_client";
 import type { AppScreenKey } from "./bottom_nav";
-import { OrduraBrandBadge } from "./ordura_brand_badge";
 import { PartnerLogo } from "./partner_logo";
 
 interface PartnerHeaderProps {
   readonly brand: PartnerBrandConfig;
-  readonly clientMode: PartnerClientMode;
-  readonly bffMode?: "live" | "demo";
-  readonly storage?: "postgresql" | "memory";
+  readonly isOnline: boolean;
+  readonly canInstall?: boolean;
+  readonly onInstall?: () => void;
   readonly customer?: PartnerCustomerDTO | null;
   readonly selectedCity: string;
   readonly selectedArea: string;
@@ -31,8 +28,6 @@ interface PartnerHeaderProps {
   readonly onOpenLocation: () => void;
   readonly onOpenAuth?: () => void;
   readonly onLogout?: () => void;
-  readonly allowBrandSwitch: boolean;
-  readonly onSwitchBrand: (nextBrand: PartnerBrandKey) => void;
   readonly cartItemCount: number;
   readonly cartTotalMinor: number;
   readonly orderCount: number;
@@ -41,9 +36,9 @@ interface PartnerHeaderProps {
 
 export function PartnerHeader({
   brand,
-  clientMode,
-  bffMode,
-  storage,
+  isOnline,
+  canInstall,
+  onInstall,
   customer,
   selectedCity,
   selectedArea,
@@ -52,17 +47,11 @@ export function PartnerHeader({
   onOpenLocation,
   onOpenAuth,
   onLogout,
-  allowBrandSwitch,
-  onSwitchBrand,
   cartItemCount,
   cartTotalMinor,
   orderCount,
   onOpenCart,
 }: PartnerHeaderProps) {
-  const otherBrand: PartnerBrandKey = brand.key === "partner_a" ? "partner_b" : "partner_a";
-  const otherBrandLabel =
-    brand.key === "partner_a" ? "سفرة عدن (Partner B)" : "وصّلي (Partner A)";
-
   const navBtn = (key: AppScreenKey, label: string, Icon: typeof Home) => {
     const active =
       activeScreen === key || (key === "home" && activeScreen === "restaurant");
@@ -83,35 +72,15 @@ export function PartnerHeader({
 
   return (
     <header className="sticky top-0 z-30 shadow-sm">
-      <div
-        role="note"
-        aria-label="تنبيه تطبيق تجريبي"
-        style={{
-          backgroundColor: "var(--p-disclaimer-bg)",
-          borderBottom: "1px solid var(--p-disclaimer-border)",
-          color: "var(--p-disclaimer-text)",
-        }}
-        className="px-3 py-1 text-[11px] font-medium"
-      >
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{brand.simulationDisclaimerAr}</span>
-            <OrduraBrandBadge tone="light" compact />
-          </span>
-          <span className="hidden rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold sm:inline-block">
-            {clientMode === "bff"
-              ? bffMode === "live"
-                ? storage === "postgresql"
-                  ? "متصل بـ ORDURA · PostgreSQL مستقل"
-                  : "متصل فعلياً بـ ORDURA عبر BFF"
-                : storage === "postgresql"
-                  ? "PostgreSQL مستقل (Demo)"
-                  : "BFF Demo"
-              : "Demo محلي في المتصفح"}
-          </span>
+      {!isOnline && (
+        <div
+          role="status"
+          className="flex items-center justify-center gap-2 bg-slate-900 px-3 py-1.5 text-xs font-bold text-white"
+        >
+          <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>أنت غير متصل بالإنترنت — تتصفح القوائم المحفوظة مؤقتاً ولا يمكن تأكيد طلبات جديدة الآن.</span>
         </div>
-      </div>
+      )}
 
       <div
         style={{
@@ -128,12 +97,7 @@ export function PartnerHeader({
           >
             <PartnerLogo brandKey={brand.key} alt={`شعار ${brand.nameAr}`} />
             <div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h1 className="text-base font-black tracking-tight sm:text-lg">{brand.nameAr}</h1>
-                <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold">
-                  {brand.sourceCode}
-                </span>
-              </div>
+              <h1 className="text-lg font-black tracking-tight">{brand.nameAr}</h1>
               <p className="hidden text-[11px] sm:block" style={{ color: "var(--p-header-muted)" }}>
                 {brand.taglineAr}
               </p>
@@ -149,6 +113,17 @@ export function PartnerHeader({
               <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{selectedCity} · {selectedArea}</span>
             </button>
+
+            {canInstall && onInstall && (
+              <button
+                type="button"
+                onClick={onInstall}
+                className="inline-flex items-center gap-1 rounded-xl border border-white/35 bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/25"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>تثبيت التطبيق</span>
+              </button>
+            )}
 
             {customer ? (
               <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white">
@@ -173,20 +148,9 @@ export function PartnerHeader({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/25"
                 >
                   <User className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>حساب العميل</span>
+                  <span>تسجيل الدخول</span>
                 </button>
               )
-            )}
-
-            {allowBrandSwitch && (
-              <button
-                type="button"
-                onClick={() => onSwitchBrand(otherBrand)}
-                className="inline-flex items-center gap-1 rounded-xl border border-white/30 bg-white/10 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/20"
-              >
-                <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>التبديل إلى {otherBrandLabel}</span>
-              </button>
             )}
 
             <button
@@ -206,14 +170,13 @@ export function PartnerHeader({
         </div>
 
         <nav
-          aria-label="أقسام تطبيق الشريك"
+          aria-label="أقسام التطبيق"
           className="mx-auto mt-2.5 hidden max-w-6xl flex-wrap items-center gap-1.5 border-t border-white/20 pt-2.5 md:flex"
         >
-          {navBtn("home", "المطاعم والقائمة", Home)}
+          {navBtn("home", "الرئيسية والمطاعم", Home)}
           {navBtn("search", "البحث", Search)}
-          {navBtn("orders", `متابعة الطلبات (${orderCount})`, Truck)}
-          {navBtn("profile", "حسابي", User)}
-          {navBtn("ops", "عمليات الشريك والمزامنة", Activity)}
+          {navBtn("orders", `طلباتي (${orderCount})`, Truck)}
+          {navBtn("profile", "حسابي والعناوين", User)}
         </nav>
       </div>
     </header>

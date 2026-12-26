@@ -4,6 +4,8 @@ import type {
   CartSelection,
   CatalogSyncPayload,
   InboundSyncAuditEntry,
+  OrduraOrderStatusSyncPayload,
+  PartnerAddressDTO,
   PartnerAuthResponse,
   PartnerCatalogItem,
   PartnerCustomerDTO,
@@ -122,6 +124,49 @@ export interface PartnerBffStore {
     brand: PartnerBrandKey,
     sessionToken: string,
   ): Promise<PartnerCustomerDTO | null>;
+  update_customer_profile?(
+    brand: PartnerBrandKey,
+    customerId: string,
+    input: { readonly fullName?: string; readonly deliveryAddress?: string },
+  ): Promise<PartnerCustomerDTO>;
+  list_customer_addresses?(
+    brand: PartnerBrandKey,
+    customerId: string,
+  ): Promise<readonly PartnerAddressDTO[]>;
+  create_customer_address?(
+    brand: PartnerBrandKey,
+    customerId: string,
+    input: {
+      readonly label: string;
+      readonly city: string;
+      readonly area?: string;
+      readonly streetAddress: string;
+      readonly landmark?: string;
+      readonly isDefault?: boolean;
+    },
+  ): Promise<PartnerAddressDTO>;
+  update_customer_address?(
+    brand: PartnerBrandKey,
+    customerId: string,
+    addressId: string,
+    input: {
+      readonly label?: string;
+      readonly city?: string;
+      readonly area?: string;
+      readonly streetAddress?: string;
+      readonly landmark?: string;
+      readonly isDefault?: boolean;
+    },
+  ): Promise<PartnerAddressDTO>;
+  delete_customer_address?(
+    brand: PartnerBrandKey,
+    customerId: string,
+    addressId: string,
+  ): Promise<void>;
+  apply_ordura_order_status_sync?(
+    brand: PartnerBrandKey,
+    payload: OrduraOrderStatusSyncPayload,
+  ): Promise<{ readonly outcome: InboundSyncAuditEntry["outcome"]; readonly orderRef: string | null }>;
   health_check?(): Promise<{ readonly partner_a: boolean; readonly partner_b: boolean }>;
   close?(): Promise<void>;
 }

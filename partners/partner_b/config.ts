@@ -1,20 +1,20 @@
 import type { PartnerBrandConfig } from "../../shared/brands";
 
 /**
- * Isolated brand configuration for Partner B (سفرة عدن التجريبي / Sufrah Aden Demo).
- * Palette: Fresh Green & White with distinct section ordering & compact horizontal restaurant cards.
- * ZERO secrets or commercial trademarks.
+ * Isolated brand configuration for Partner B (لقمة / Luqmah).
+ * Palette: Fresh Emerald Green & White with categories/restaurants first & compact cards.
  */
 export const PARTNER_B_CONFIG: PartnerBrandConfig = {
   key: "partner_b",
   sourceCode: "mock_partner_b",
-  nameAr: "سفرة عدن التجريبي",
-  nameEn: "Sufrah Aden Demo",
-  taglineAr: "سفرتك من أفضل مطاعم عدن وصنعاء وتعز",
-  simulationDisclaimerAr:
-    "تطبيق توصيل تجريبي (Partner B) — الأسماء والصور والأسعار توضيحية غير رسمية لمحاكاة التكامل مع ORDURA.",
-  monogram: "سف",
+  nameAr: "لقمة",
+  nameEn: "Luqmah",
+  shortNameAr: "لقمة",
+  taglineAr: "لقمتك الطازجة من مطاعم عدن وصنعاء وتعز",
+  simulationDisclaimerAr: "",
+  monogram: "لق",
   logoPath: "partners/partner_b/logo.svg",
+  iconDir: "luqmah",
   colors: {
     canvas: "#f4fbf7",
     surface: "#ffffff",
@@ -28,11 +28,11 @@ export const PARTNER_B_CONFIG: PartnerBrandConfig = {
   layout: {
     homeSectionsOrder: ["categories", "restaurants", "promo_banner", "offers"],
     restaurantCardVariant: "compact-horizontal",
-    promoBannerTitleAr: "اختيارات سفرة عدن الطازجة",
-    promoBannerSubtitleAr: "تصفّح المطاعم المحلية حسب المنطقة وقارن أوقات التوصيل التجريبية",
+    promoBannerTitleAr: "اختيارات لقمة المميزة",
+    promoBannerSubtitleAr: "تصفّح المطاعم حسب منطقتك وقارن أوقات التوصيل بكل سهولة",
     promoBannerCtaAr: "تصفّح المطاعم",
-    secondaryBannerTitleAr: "تجربة طلب سلسة وآمنة",
-    secondaryBannerSubtitleAr: "بيانات حسابك وطلباتك معزولة كلياً داخل قاعدة بيانات سفرة عدن",
+    secondaryBannerTitleAr: "طلب مريح ودفع عند الاستلام",
+    secondaryBannerSubtitleAr: "احفظ عناوينك وتابع حالة طلبك مباشرةً من التحضير حتى التسليم",
   },
   api: {
     defaultBffBasePath: "/api/sim",
@@ -54,10 +54,10 @@ export const PARTNER_B_CONFIG: PartnerBrandConfig = {
     supportsReconciliationPull: true,
   },
   statusLabelsAr: {
-    "10_NEW": "طلب جديد",
+    "10_NEW": "تم استلام الطلب",
     "20_CONFIRMED": "تم تأكيد المطعم",
-    "30_COOKING": "جاري الطهي",
-    "40_PACKED": "تم التغليف والجاهزية",
+    "30_COOKING": "جاري التحضير",
+    "40_PACKED": "جاهز للاستلام",
     "50_ON_WAY": "المندوب في الطريق",
     "60_DROPPED_OFF": "تم التسليم",
     "99_VOIDED": "ملغى",
