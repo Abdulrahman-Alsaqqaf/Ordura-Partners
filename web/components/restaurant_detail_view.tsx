@@ -55,11 +55,11 @@ export function RestaurantDetailView({
             alt={restaurant.nameAr}
             className="h-full w-full object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
           <button
             type="button"
             onClick={onBack}
-            className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold text-slate-900 shadow hover:bg-white"
+            className="absolute top-3 right-3 inline-flex min-h-11 items-center gap-1 rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold text-slate-900 shadow hover:bg-white"
           >
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
             <span>العودة للمطاعم</span>
@@ -74,7 +74,7 @@ export function RestaurantDetailView({
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-black sm:text-2xl">{restaurant.nameAr}</h2>
               </div>
-              <p className="line-clamp-1 text-xs text-white/90">
+              <p className="line-clamp-2 text-xs leading-relaxed text-white sm:text-sm">
                 {restaurant.descriptionAr || restaurant.cuisineAr}
               </p>
             </div>
@@ -92,7 +92,7 @@ export function RestaurantDetailView({
               </span>
             )}
             <span className="inline-flex items-center gap-1">
-              <Clock className="h-4 w-4" style={{ color: "var(--p-primary)" }} aria-hidden="true" />
+              <Clock className="h-4 w-4" style={{ color: "var(--p-action)" }} aria-hidden="true" />
               <span>{restaurant.estimatedMinutes} دقيقة</span>
             </span>
             <span className="tabular-nums">
@@ -124,12 +124,13 @@ export function RestaurantDetailView({
                 <button
                   key={branch.branchId}
                   type="button"
+                  aria-pressed={selected}
                   disabled={!branch.isActive}
                   onClick={() => onSelectBranch(branch.branchId)}
-                  className="rounded-full border px-3 py-1 font-semibold transition disabled:cursor-not-allowed disabled:opacity-50"
+                  className="min-h-11 rounded-full border px-3 py-1 font-semibold transition disabled:cursor-not-allowed disabled:opacity-50"
                   style={
                     selected
-                      ? { backgroundColor: "var(--p-primary)", borderColor: "var(--p-primary)", color: "#fff" }
+                      ? { backgroundColor: "var(--p-action)", borderColor: "var(--p-action)", color: "#fff" }
                       : { backgroundColor: "var(--p-surface)", borderColor: "var(--p-border)" }
                   }
                 >
@@ -154,16 +155,16 @@ export function RestaurantDetailView({
                   key={it.canonicalMenuItemId}
                   type="button"
                   onClick={() => onSelectItem(it)}
-                  className="partner-surface flex w-44 shrink-0 flex-col overflow-hidden rounded-2xl text-right shadow-xs transition hover:shadow-sm"
+                  className="partner-surface flex w-[46%] sm:w-44 lg:w-60 shrink-0 flex-col overflow-hidden rounded-2xl text-right shadow-xs transition hover:shadow-sm"
                 >
                   <img
                     src={it.imageUrl || "/images/feast_cover.jpg"}
                     alt={it.nameAr}
                     className="h-28 w-full object-cover"
                   />
-                  <div className="space-y-0.5 p-2.5">
-                    <p className="truncate text-xs font-extrabold">{it.nameAr}</p>
-                    <p className="tabular-nums text-xs font-black" style={{ color: "var(--p-primary)" }}>
+                  <div className="w-full space-y-1 p-3">
+                    <p className="line-clamp-2 text-sm font-extrabold">{it.nameAr}</p>
+                    <p className="tabular-nums text-sm font-black" style={{ color: "var(--p-action)" }}>
                       {format_yer_display(pr.effectivePriceMinor)}
                     </p>
                   </div>
@@ -179,12 +180,13 @@ export function RestaurantDetailView({
         {categories.map((cat) => (
           <button
             key={cat}
+            aria-pressed={selectedCategory === cat}
             type="button"
             onClick={() => setSelectedCategory(cat)}
-            className="shrink-0 rounded-full border px-4 py-1.5 text-xs font-bold transition"
+            className="min-h-11 shrink-0 rounded-full border px-4 py-1.5 text-xs font-bold transition"
             style={
               selectedCategory === cat
-                ? { backgroundColor: "var(--p-primary)", borderColor: "var(--p-primary)", color: "#fff" }
+                ? { backgroundColor: "var(--p-action)", borderColor: "var(--p-action)", color: "#fff" }
                 : { backgroundColor: "var(--p-surface)", borderColor: "var(--p-border)" }
             }
           >
@@ -222,7 +224,7 @@ export function RestaurantDetailView({
                     )}
                   </div>
                   {item.descriptionAr && (
-                    <p className="line-clamp-2 text-[11px] leading-relaxed" style={{ color: "var(--p-text-secondary)" }}>
+                    <p className="line-clamp-2 text-xs leading-relaxed" style={{ color: "var(--p-text-secondary)" }}>
                       {item.descriptionAr}
                     </p>
                   )}

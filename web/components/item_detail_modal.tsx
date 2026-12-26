@@ -64,10 +64,10 @@ export function ItemDetailModal({
       aria-label={`تفاصيل ${item.nameAr}`}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-3xl"
+        className="flex max-h-[94dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-3xl"
         style={{ backgroundColor: "var(--p-surface)", color: "var(--p-text-primary)" }}
       >
-        <div className="relative h-52 w-full shrink-0 bg-slate-100">
+        <div className="relative h-[min(28dvh,13rem)] w-full shrink-0 bg-slate-100">
           <img
             src={item.imageUrl || "/images/feast_cover.jpg"}
             alt={item.nameAr}
@@ -77,7 +77,7 @@ export function ItemDetailModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق التفاصيل"
-            className="absolute top-3 left-3 rounded-full bg-white/95 p-2 shadow-md hover:bg-white"
+            className="absolute top-3 left-3 grid size-11 place-items-center rounded-full bg-white/95 shadow-md hover:bg-white"
           >
             <X className="h-5 w-5 text-slate-900" aria-hidden="true" />
           </button>
@@ -97,7 +97,7 @@ export function ItemDetailModal({
               </p>
             )}
             <div className="mt-2 flex items-center gap-2">
-              <span className="tabular-nums text-base font-extrabold" style={{ color: "var(--p-primary)" }}>
+              <span className="tabular-nums text-base font-extrabold" style={{ color: "var(--p-action)" }}>
                 {format_yer_display(pricing.effectivePriceMinor)}
               </span>
               {pricing.discountMinor > 0 && (
@@ -121,9 +121,9 @@ export function ItemDetailModal({
                 {sizes.map((s) => (
                   <label
                     key={s.id}
-                    className="flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 text-xs"
+                    className="flex min-h-12 cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 text-xs"
                     style={{
-                      borderColor: selectedSizeId === s.id ? "var(--p-primary)" : "var(--p-border)",
+                      borderColor: selectedSizeId === s.id ? "var(--p-action)" : "var(--p-border)",
                       backgroundColor: selectedSizeId === s.id ? "var(--p-primary-soft)" : "transparent",
                     }}
                   >
@@ -155,8 +155,8 @@ export function ItemDetailModal({
                   return (
                     <label
                       key={ex.id}
-                      className="flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 text-xs"
-                      style={{ borderColor: checked ? "var(--p-primary)" : "var(--p-border)" }}
+                      className="flex min-h-12 cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 text-xs"
+                      style={{ borderColor: checked ? "var(--p-action)" : "var(--p-border)" }}
                     >
                       <span className="inline-flex items-center gap-2 font-semibold">
                         <input
@@ -179,15 +179,15 @@ export function ItemDetailModal({
         </div>
 
         <div
-          className="flex items-center gap-3 border-t p-4"
+          className="flex flex-wrap items-center gap-3 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
           style={{ borderColor: "var(--p-border)", backgroundColor: "var(--p-surface-subtle)" }}
         >
-          <div className="inline-flex items-center gap-3 rounded-xl border bg-white px-3 py-2" style={{ borderColor: "var(--p-border)" }}>
+          <div className="inline-flex items-center gap-1 rounded-xl border bg-white" style={{ borderColor: "var(--p-border)" }}>
             <button
               type="button"
               onClick={() => setQuantity((q) => Math.max(1, q - 1))}
               aria-label="تقليل الكمية"
-              className="p-0.5"
+              className="grid size-11 place-items-center rounded-lg text-[var(--p-action)] hover:bg-[var(--p-primary-soft)]"
             >
               <Minus className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -196,7 +196,7 @@ export function ItemDetailModal({
               type="button"
               onClick={() => setQuantity((q) => q + 1)}
               aria-label="زيادة الكمية"
-              className="p-0.5"
+              className="grid size-11 place-items-center rounded-lg text-[var(--p-action)] hover:bg-[var(--p-primary-soft)]"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -208,7 +208,7 @@ export function ItemDetailModal({
               onAdd(item, chosenModifierIds, quantity);
               onClose();
             }}
-            className="partner-btn-primary flex-1 rounded-xl py-3 text-sm font-extrabold"
+            className="partner-btn-primary min-w-36 flex-1 rounded-xl py-3 text-sm font-extrabold"
           >
             {availableToAdd
               ? `أضف إلى السلة · ${format_yer_display(totalMinor)}`

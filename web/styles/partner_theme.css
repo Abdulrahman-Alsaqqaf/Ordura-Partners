@@ -5,7 +5,7 @@
 /*
  * Partner Apps Shared Base Stylesheet (`Mobile-First` + Full RTL)
  * - `partners/partner_a/theme.css` -> Partner A (وصّلي: Orange & White)
- * - `partners/partner_b/theme.css` -> Partner B (سفرة عدن: Green & White)
+ * - `partners/partner_b/theme.css` -> Partner B (لقمة: Green & White)
  */
 
 :root {
@@ -54,13 +54,13 @@ body {
 }
 
 .partner-btn-primary {
-  background-color: var(--p-primary);
+  background-color: var(--p-action);
   color: #ffffff;
   transition: background-color 150ms ease, transform 100ms ease;
 }
 
 .partner-btn-primary:hover:not(:disabled) {
-  background-color: var(--p-primary-hover);
+  background-color: var(--p-action-hover);
 }
 
 .partner-btn-primary:disabled {
@@ -85,4 +85,78 @@ body {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+.partner-banner-photo {
+  mask-image: linear-gradient(to right, black 8%, transparent 46%);
+}
+
+.partner-search:focus-within,
+.partner-shell [role="dialog"] :is(input, textarea, select):focus-visible,
+.partner-shell :is(button, a):focus-visible {
+  outline: 3px solid var(--p-primary-ink);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px white;
+}
+
+.partner-shell button:enabled {
+  cursor: pointer;
+}
+
+.partner-btn-primary {
+  min-height: 2.75rem;
+}
+
+.partner-nav-item[aria-current="page"] .partner-nav-icon {
+  background: var(--p-primary-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .partner-nav-icon {
+    transition: background-color 160ms ease, transform 160ms ease;
+  }
+
+  .partner-nav-item[aria-current="page"] .partner-nav-icon {
+    transform: translateY(-2px);
+  }
+
+  .partner-btn-primary:enabled:active,
+  .partner-banner-gradient button:active {
+    transform: scale(0.98);
+  }
+
+  .partner-banner-gradient {
+    animation: partner-banner-enter 280ms ease-out;
+  }
+}
+
+@keyframes partner-banner-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .partner-shell *,
+  .partner-shell *::before,
+  .partner-shell *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.partner-shell [role="dialog"] > div {
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .partner-shell [role="dialog"] > div {
+    animation: partner-sheet-enter 190ms ease-out;
+  }
+}
+
+@keyframes partner-sheet-enter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
 }

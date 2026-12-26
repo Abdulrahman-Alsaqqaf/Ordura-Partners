@@ -60,7 +60,7 @@ export function PartnerHeader({
         type="button"
         onClick={() => onNavigate(key)}
         aria-current={active ? "page" : undefined}
-        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+        className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
           active ? "bg-white text-slate-900 shadow-xs" : "text-white/90 hover:bg-white/15"
         }`}
       >
@@ -89,7 +89,7 @@ export function PartnerHeader({
         }}
         className="px-4 py-3"
       >
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+        <div className="mx-auto flex max-w-[70rem] flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => onNavigate("home")}
@@ -108,7 +108,7 @@ export function PartnerHeader({
             <button
               type="button"
               onClick={onOpenLocation}
-              className="hidden items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/25 lg:inline-flex"
+              className="hidden items-center gap-1 min-h-11 rounded-xl bg-black/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-black/25 lg:inline-flex"
             >
               <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{selectedCity} · {selectedArea}</span>
@@ -118,7 +118,7 @@ export function PartnerHeader({
               <button
                 type="button"
                 onClick={onInstall}
-                className="inline-flex items-center gap-1 rounded-xl border border-white/35 bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/25"
+                className="inline-flex items-center gap-1 rounded-xl border border-white/35 bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-black/25"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>تثبيت التطبيق</span>
@@ -126,7 +126,7 @@ export function PartnerHeader({
             )}
 
             {customer ? (
-              <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white">
+              <div className="inline-flex items-center gap-1.5 min-h-11 rounded-xl bg-black/15 px-2.5 py-1.5 text-xs font-bold text-white">
                 <User className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{customer.fullName}</span>
                 {onLogout && (
@@ -145,7 +145,7 @@ export function PartnerHeader({
                 <button
                   type="button"
                   onClick={onOpenAuth}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/25"
+                  className="inline-flex items-center gap-1.5 min-h-11 rounded-xl bg-black/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-black/25"
                 >
                   <User className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>تسجيل الدخول</span>
@@ -157,7 +157,7 @@ export function PartnerHeader({
               type="button"
               onClick={onOpenCart}
               aria-label="فتح سلة المشتريات"
-              className="hidden items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold shadow-sm md:inline-flex"
+              className="hidden min-h-11 items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-extrabold shadow-sm md:inline-flex"
               style={{ color: "var(--p-primary-ink)" }}
             >
               <ShoppingBag className="h-4 w-4" aria-hidden="true" />
@@ -171,7 +171,7 @@ export function PartnerHeader({
 
         <nav
           aria-label="أقسام التطبيق"
-          className="mx-auto mt-2.5 hidden max-w-6xl flex-wrap items-center gap-1.5 border-t border-white/20 pt-2.5 md:flex"
+          className="mx-auto mt-2.5 hidden max-w-[70rem] flex-wrap items-center gap-1.5 border-t border-white/20 pt-2.5 md:flex"
         >
           {navBtn("home", "الرئيسية والمطاعم", Home)}
           {navBtn("search", "البحث", Search)}

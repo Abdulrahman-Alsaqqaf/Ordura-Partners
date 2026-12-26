@@ -53,7 +53,7 @@ export function CustomerAuthModal({
       aria-label={`حسابي في ${brand.nameAr}`}
     >
       <div
-        className="w-full max-w-md rounded-3xl p-6 shadow-2xl"
+        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl p-5 sm:p-7 shadow-2xl"
         style={{ backgroundColor: "var(--p-surface)", color: "var(--p-text-primary)" }}
       >
         <div className="flex items-start justify-between gap-3">
@@ -67,7 +67,7 @@ export function CustomerAuthModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق نافذة الحساب"
-            className="rounded-lg p-1.5 hover:bg-black/5"
+            className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-black/5"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -77,7 +77,7 @@ export function CustomerAuthModal({
           <button
             type="button"
             onClick={() => setMode("login")}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition ${
+            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition ${
               mode === "login" ? "bg-white shadow-xs" : "opacity-75"
             }`}
           >
@@ -87,7 +87,7 @@ export function CustomerAuthModal({
           <button
             type="button"
             onClick={() => setMode("register")}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition ${
+            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition ${
               mode === "register" ? "bg-white shadow-xs" : "opacity-75"
             }`}
           >
@@ -105,7 +105,7 @@ export function CustomerAuthModal({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3 text-xs">
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4 text-sm">
           {mode === "register" && (
             <label className="block space-y-1">
               <span className="font-bold">الاسم الكامل</span>
@@ -116,7 +116,7 @@ export function CustomerAuthModal({
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="أدخل اسمك الكامل"
-                className="w-full rounded-xl border px-3 py-2.5 outline-none"
+                className="min-h-12 w-full rounded-xl border px-3 text-base sm:text-sm py-2.5 outline-none"
                 style={{ borderColor: "var(--p-border)" }}
               />
             </label>
@@ -131,7 +131,7 @@ export function CustomerAuthModal({
               onChange={(e) => setPhone(e.target.value)}
               placeholder="7XXXXXXXX"
               dir="ltr"
-              className="w-full rounded-xl border px-3 py-2.5 text-right outline-none"
+              className="min-h-12 w-full rounded-xl border px-3 text-base sm:text-sm py-2.5 text-right outline-none"
               style={{ borderColor: "var(--p-border)" }}
             />
           </label>
@@ -144,7 +144,7 @@ export function CustomerAuthModal({
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
                 placeholder="المدينة — المنطقة — اسم الشارع"
-                className="w-full rounded-xl border px-3 py-2.5 outline-none"
+                className="min-h-12 w-full rounded-xl border px-3 text-base sm:text-sm py-2.5 outline-none"
                 style={{ borderColor: "var(--p-border)" }}
               />
             </label>
@@ -159,7 +159,7 @@ export function CustomerAuthModal({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="8 أحرف على الأقل"
-              className="w-full rounded-xl border px-3 py-2.5 outline-none"
+              className="min-h-12 w-full rounded-xl border px-3 text-base sm:text-sm py-2.5 outline-none"
               style={{ borderColor: "var(--p-border)" }}
             />
           </label>

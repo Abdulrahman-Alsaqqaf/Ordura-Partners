@@ -39,6 +39,15 @@ import { DevAuthV1WebhookSigner, type WebhookSigner } from "./ordura_signer.ts";
  * - In `PARTNER_BFF_MODE=live`, fails CLOSED on missing/placeholder URL, secrets, or sync token.
  */
 
+const SYNC_COMMAND_PATHS = new Set(["/sync/order-status", "/sync/catalog", "/sync/promotions"]);
+const SYNC_ORDER_STATUSES = new Set([
+  "PENDING_RESTAURANT", "ACCEPTED", "PREPARING", "READY_FOR_PICKUP",
+  "HANDED_TO_COURIER", "REJECTED", "CANCELLED_EXCEPTION",
+]);
+type SyncCommand = Partial<CatalogSyncPayload & PromotionSyncPayload & OrduraOrderStatusSyncPayload> & {
+  readonly external_store_id?: string;
+};
+
 const MAX_JSON_BODY_BYTES = 262_144;
 const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:5174", "http://localhost:5175"];
 
@@ -195,6 +204,7 @@ async function require_owned_order(
 export function create_partner_sim_server(options?: {
   readonly store?: PartnerBffStore;
   readonly syncSharedToken?: string;
+  readonly simulateSyncFault?: (brand: PartnerBrandKey, path: string) => "unavailable" | "timeout" | undefined;
   readonly operationsTokens?: Readonly<Partial<Record<PartnerBrandKey, string>>>;
   readonly allowedOrigins?: readonly string[];
 }) {
@@ -209,6 +219,7 @@ export function create_partner_sim_server(options?: {
     : parse_allowed_origins(process.env.PARTNER_ALLOWED_ORIGINS);
 
   return createServer(async (req, res) => {
+    let contractSync = false;
     try {
       const method = (req.method ?? "GET").toUpperCase();
       if (method === "OPTIONS") {
@@ -554,8 +565,110 @@ export function create_partner_sim_server(options?: {
 
       // --- Inbound ORDURA Partner Sync Receiver endpoints ---
       if (subPath.startsWith("/sync/")) {
+        contractSync = method === "POST" && SYNC_COMMAND_PATHS.has(subPath)
+          && req.headers["idempotency-key"] !== undefined;
+        if (contractSync) {
+          const correlation = req.headers["x-correlation-id"];
+          if (typeof correlation === "string") res.setHeader("X-Correlation-ID", correlation);
+        }
         if (!matches_service_token(req.headers["x-partner-sync-token"], syncSharedToken)) {
+          if (contractSync) throw new PartnerStoreError("UNAUTHORIZED_SYNC_TOKEN", 401, "Invalid sync token.");
           send_json(req, res, 401, { error: "UNAUTHORIZED_SYNC_TOKEN" }, allowedOrigins);
+          return;
+        }
+
+        const syncBody = method === "POST" && SYNC_COMMAND_PATHS.has(subPath)
+          ? await read_json_body<SyncCommand>(req)
+          : undefined;
+        if (syncBody && Object.hasOwn(syncBody, "external_store_id")) contractSync = true;
+        if (contractSync) {
+          const key = req.headers["idempotency-key"];
+          const correlation = req.headers["x-correlation-id"];
+          const body = syncBody;
+          if ((req.headers["content-type"] ?? "").split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
+            throw new PartnerStoreError("UNSUPPORTED_MEDIA_TYPE", 415, "Expected application/json.");
+          }
+          if (!body || typeof body !== "object" || Array.isArray(body)
+              || typeof body.external_store_id !== "string" || !body.external_store_id.trim()) {
+            throw new PartnerStoreError("INVALID_SYNC_PAYLOAD", 400, "Expected an external store ID.");
+          }
+          if (typeof correlation === "string") res.setHeader("X-Correlation-ID", correlation);
+          const headers = [key, correlation];
+          if (!headers.every((value) => typeof value === "string" && /^[!-~]{1,128}$/.test(value) && !value.includes(","))
+              || body.idempotencyKey !== undefined && body.idempotencyKey !== key) {
+            throw new PartnerStoreError("INVALID_SYNC_HEADERS", 400, "Use matching idempotency and correlation identifiers.");
+          }
+          const restaurants = await store.get_restaurants(brand);
+          const matchingRestaurants = restaurants.filter((candidate) => candidate.branches.some(
+            (branch) => branch.isActive && branch.externalStoreId === body.external_store_id,
+          ));
+          const restaurant = matchingRestaurants.length === 1 ? matchingRestaurants[0] : undefined;
+          if (!restaurant
+              || body.tenantId !== undefined && body.tenantId !== restaurant.tenantId) {
+            throw new PartnerStoreError("STORE_NOT_FOUND", 404, "Unknown active store.");
+          }
+
+          const capabilities = PARTNER_BRANDS[brand].capabilities;
+          if (subPath === "/sync/promotions" && capabilities.promotionsMode !== "NATIVE_PROMO_API") {
+            throw new PartnerStoreError("CAPABILITY_UNSUPPORTED", 422, "Use the catalog price override.");
+          }
+          if (subPath === "/sync/order-status" && !store.apply_ordura_order_status_sync) {
+            throw new PartnerStoreError("CAPABILITY_UNSUPPORTED", 422, "Order status sync requires persistent storage.");
+          }
+          const fault = options?.simulateSyncFault?.(brand, subPath);
+          if (fault === "unavailable") {
+            res.setHeader("Retry-After", "1");
+            throw new PartnerStoreError("TEMPORARILY_UNAVAILABLE", 503, "Simulated partner outage.");
+          }
+          if (fault === "timeout") {
+            if (!res.destroyed) await new Promise<void>((resolve) => res.once("close", resolve));
+            return;
+          }
+
+          const payload = { ...body, idempotencyKey: key as string, tenantId: restaurant.tenantId };
+          let result;
+          if (subPath === "/sync/catalog") {
+            if (!Array.isArray(body.items) || !Number.isSafeInteger(body.syncVersion) || (body.syncVersion ?? 0) < 1) {
+              throw new PartnerStoreError("INVALID_CATALOG", 400, "Catalog items and a positive sync version are required.");
+            }
+            if (body.items.length > capabilities.maxBatchSize) {
+              throw new PartnerStoreError("BATCH_LIMIT_EXCEEDED", 400, "Catalog batch exceeds partner limit.");
+            }
+            const knownBranches = new Set(restaurant.branches.map((branch) => branch.branchId));
+            if (body.items.some((item) => !item || typeof item.canonicalMenuItemId !== "string"
+                || !Array.isArray(item.branchIds) || item.branchIds.some((id: string) => !knownBranches.has(id))
+                || !Number.isSafeInteger(item.basePriceMinor) || item.basePriceMinor < 0
+                || (item.channelPriceMinor !== null
+                  && (!Number.isSafeInteger(item.channelPriceMinor) || item.channelPriceMinor < 0))
+                || !Number.isSafeInteger(item.syncVersion) || item.syncVersion < 1
+                || typeof item.isPublished !== "boolean" || typeof item.isAvailable !== "boolean")) {
+              throw new PartnerStoreError("INVALID_CATALOG", 400, "Invalid item or branch outside the mapped restaurant.");
+            }
+            result = await store.apply_catalog_sync(brand, payload as CatalogSyncPayload);
+          } else if (subPath === "/sync/promotions") {
+            const promotion = body.promotion;
+            const knownBranches = new Set(restaurant.branches.map((branch) => branch.branchId));
+            if (!promotion || typeof promotion.promotionId !== "string"
+                || !Array.isArray(promotion.targetItemIds) || !Array.isArray(promotion.targetBranchIds)
+                || promotion.targetBranchIds.some((id: string) => !knownBranches.has(id))
+                || !Number.isSafeInteger(body.syncVersion) || (body.syncVersion ?? 0) < 1
+                || (body.action !== "UPSERT" && body.action !== "EXPIRE")) {
+              throw new PartnerStoreError("INVALID_PROMOTION", 400, "Invalid promotion or branch outside the mapped restaurant.");
+            }
+            result = await store.apply_promotion_sync(brand, payload as PromotionSyncPayload);
+          } else {
+            const order = typeof body.externalOrderId === "string" && await store.get_order(brand, body.externalOrderId);
+            if (!order || order.tenantId !== restaurant.tenantId || order.externalStoreId !== body.external_store_id) {
+              throw new PartnerStoreError("ORDER_NOT_FOUND", 404, "Unknown order in the mapped store.");
+            }
+            if (!Number.isSafeInteger(body.version) || (body.version ?? 0) < 1
+                || typeof body.orduraOrderId !== "string" || !SYNC_ORDER_STATUSES.has(body.operationalStatus ?? "")
+                || typeof body.occurredAtIso !== "string" || !Number.isFinite(Date.parse(body.occurredAtIso))) {
+              throw new PartnerStoreError("INVALID_ORDER_STATUS", 400, "Invalid order status update.");
+            }
+            result = await store.apply_ordura_order_status_sync?.(brand, payload as OrduraOrderStatusSyncPayload);
+          }
+          send_json(req, res, 200, { ...result, correlation_id: correlation }, allowedOrigins);
           return;
         }
 
@@ -571,14 +684,14 @@ export function create_partner_sim_server(options?: {
         }
 
         if (method === "POST" && subPath === "/sync/catalog") {
-          const body = await read_json_body<CatalogSyncPayload>(req);
+          const body = syncBody as CatalogSyncPayload;
           const result = await store.apply_catalog_sync(brand, body);
           send_json(req, res, 200, result, allowedOrigins);
           return;
         }
 
         if (method === "POST" && subPath === "/sync/promotions") {
-          const body = await read_json_body<PromotionSyncPayload>(req);
+          const body = syncBody as PromotionSyncPayload;
           const result = await store.apply_promotion_sync(brand, body);
           send_json(req, res, 200, result, allowedOrigins);
           return;
@@ -589,7 +702,7 @@ export function create_partner_sim_server(options?: {
             send_json(req, res, 501, { error: "ORDER_STATUS_SYNC_REQUIRES_PG" }, allowedOrigins);
             return;
           }
-          const body = await read_json_body<OrduraOrderStatusSyncPayload>(req);
+          const body = syncBody as OrduraOrderStatusSyncPayload;
           const result = await store.apply_ordura_order_status_sync(brand, body);
           send_json(req, res, 200, result, allowedOrigins);
           return;
@@ -622,6 +735,15 @@ export function create_partner_sim_server(options?: {
 
       send_json(req, res, 404, { error: "ROUTE_NOT_FOUND" }, allowedOrigins);
     } catch (err) {
+      if (contractSync) {
+        const status = err instanceof PartnerStoreError ? err.statusCode : 503;
+        send_json(req, res, status, {
+          error: err instanceof PartnerStoreError ? err.code : "TEMPORARILY_UNAVAILABLE",
+          retryable: status === 429 || status >= 500,
+          correlation_id: res.getHeader("X-Correlation-ID") ?? null,
+        }, allowedOrigins);
+        return;
+      }
       if (err instanceof PartnerStoreError) {
         send_json(req, res, err.statusCode, { error: err.code, detail: err.message }, allowedOrigins);
         return;

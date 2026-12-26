@@ -8,7 +8,9 @@
   --p-header-text: #ffffff;
   --p-header-muted: #ffedd5;
   --p-primary: #ea580c;
+  --p-action: #bd420b;
   --p-primary-hover: #c2410c;
+  --p-action-hover: #9a3412;
   --p-primary-soft: #ffedd5;
   --p-primary-ink: #9a3412;
   --p-promo-bg: #fff7ed;
@@ -20,6 +22,6 @@
   --p-disclaimer-bg: #fef9c3;
   --p-disclaimer-border: #facc15;
   --p-disclaimer-text: #713f12;
-  --p-banner-from: #ea580c;
-  --p-banner-to: #f97316;
+  --p-banner-from: #8c300e;
+  --p-banner-to: #ad3909;
 }

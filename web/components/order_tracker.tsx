@@ -58,7 +58,7 @@ export function OrderTracker({
           type="button"
           disabled={!isOnline}
           onClick={onRefreshOrders}
-          className="partner-surface inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold hover:bg-black/[0.02] disabled:opacity-50"
+          className="partner-surface inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold hover:bg-black/[0.02] disabled:opacity-50"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           <span>تحديث الحالة</span>
@@ -67,7 +67,7 @@ export function OrderTracker({
 
       {orders.length === 0 ? (
         <div className="partner-surface rounded-3xl p-10 text-center">
-          <Truck className="mx-auto h-10 w-10 opacity-35" aria-hidden="true" />
+          <Truck className="mx-auto size-14 rounded-2xl bg-[var(--p-primary-soft)] p-3 text-[var(--p-action)]" aria-hidden="true" />
           <h3 className="mt-3 text-base font-bold">لا توجد طلبات حتى الآن</h3>
           <p className="mt-1 text-xs" style={{ color: "var(--p-text-secondary)" }}>
             عند إتمام أول طلب من {brand.nameAr} ستظهر هنا حالة التجهيز والتوصيل خطوةً بخطوة.
@@ -92,7 +92,7 @@ export function OrderTracker({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-mono text-base font-extrabold">{order.orderRef}</h3>
+                    <h3 className="break-all font-mono text-base font-extrabold">{order.orderRef}</h3>
                     <span
                       className="rounded-full px-3 py-0.5 text-xs font-bold"
                       style={

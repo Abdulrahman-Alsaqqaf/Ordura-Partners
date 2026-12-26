@@ -1,4 +1,4 @@
-/* Partner B: سفرة عدن التجريبي (Sufrah Aden Demo) — Fresh Green & White */
+/* Partner B: لقمة (Luqmah) — Fresh Green & White */
 .brand-partner-b {
   --p-canvas: #f4fbf7;
   --p-surface: #ffffff;
@@ -8,7 +8,9 @@
   --p-header-text: #ffffff;
   --p-header-muted: #d1fae5;
   --p-primary: #059669;
+  --p-action: #047857;
   --p-primary-hover: #047857;
+  --p-action-hover: #065f46;
   --p-primary-soft: #d1fae5;
   --p-primary-ink: #065f46;
   --p-promo-bg: #ecfdf5;
@@ -21,5 +23,5 @@
   --p-disclaimer-border: #facc15;
   --p-disclaimer-text: #713f12;
   --p-banner-from: #065f46;
-  --p-banner-to: #10b981;
+  --p-banner-to: #044936;
 }
