@@ -77,7 +77,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
       // 2. Customer registration & duplicate phone rejection (409) + invalid creds (401)
       const reg1 = await fetch(`${base1}/api/sim/partner_a/customers/register`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1" },
         body: JSON.stringify({
           fullName: "أحمد الصنعاني",
           phone: phone1,
@@ -87,15 +87,18 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
       });
       expect(reg1.status).toBe(201);
       const reg1Json = (await reg1.json()) as {
-        sessionToken: string;
+        sessionToken?: string;
         customer: { customerId: string; fullName: string; passwordHash?: unknown };
       };
       expect(reg1Json.customer.passwordHash).toBeUndefined();
-      custAToken = reg1Json.sessionToken;
+      expect(reg1Json.sessionToken).toBeUndefined();
+      const setCookie = reg1.headers.get("set-cookie")!;
+      expect(setCookie).toContain("HttpOnly; Secure; SameSite=Strict");
+      custAToken = setCookie.split(";")[0]!;
 
       const dupPhone = await fetch(`${base1}/api/sim/partner_a/customers/register`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1" },
         body: JSON.stringify({
           fullName: "مكرر",
           phone: phone1,
@@ -106,21 +109,21 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
 
       const badLogin = await fetch(`${base1}/api/sim/partner_a/customers/login`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1" },
         body: JSON.stringify({ phone: phone1, password: "WrongPassword!" }),
       });
       expect(badLogin.status).toBe(401);
 
       // Cross-partner token isolation: Partner A token MUST fail with 401 on Partner B!
       const crossBrandMe = await fetch(`${base1}/api/sim/partner_b/customers/me`, {
-        headers: { Authorization: `Bearer ${custAToken}` },
+        headers: { Cookie: custAToken, "X-Partner-Customer-Request": "1" },
       });
       expect(crossBrandMe.status).toBe(401);
 
       // Second customer on Partner A for ownership checks
       const reg2 = await fetch(`${base1}/api/sim/partner_a/customers/register`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1" },
         body: JSON.stringify({
           fullName: "فاطمة العدنية",
           phone: phone2,
@@ -129,7 +132,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
         }),
       });
       expect(reg2.status).toBe(201);
-      custA2Token = ((await reg2.json()) as { sessionToken: string }).sessionToken;
+      custA2Token = reg2.headers.get("set-cookie")!.split(";")[0]!;
 
       // 3. Targeted price + promotion sync persisted in Partner A DB ONLY (Partner B untouched!)
       const now = Date.now();
@@ -137,7 +140,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
       const [catR1, catR2] = await Promise.all([
         fetch(`${base1}/api/sim/partner_a/sync/catalog`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-Partner-Sync-Token": syncToken },
+          headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", "X-Partner-Sync-Token": syncToken },
           body: JSON.stringify({
             idempotencyKey: catSyncKey,
             syncVersion: 5,
@@ -163,7 +166,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
         }),
         fetch(`${base1}/api/sim/partner_a/sync/catalog`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-Partner-Sync-Token": syncToken },
+          headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", "X-Partner-Sync-Token": syncToken },
           body: JSON.stringify({
             idempotencyKey: catSyncKey,
             syncVersion: 5,
@@ -198,7 +201,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
       // Stale version (v2 < v5) rejected!
       const staleRes = await fetch(`${base1}/api/sim/partner_a/sync/catalog`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Partner-Sync-Token": syncToken },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", "X-Partner-Sync-Token": syncToken },
         body: JSON.stringify({
           idempotencyKey: `s7-stale-a-${now}`,
           syncVersion: 2,
@@ -230,7 +233,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
       // Promotion synced to Partner A only
       const promoRes = await fetch(`${base1}/api/sim/partner_a/sync/promotions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Partner-Sync-Token": syncToken },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", "X-Partner-Sync-Token": syncToken },
         body: JSON.stringify({
           idempotencyKey: (promoSyncKey = `s7-promo-key-${now}`),
           syncVersion: 3,
@@ -259,7 +262,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${custAToken}`,
+            Cookie: custAToken, "X-Partner-Customer-Request": "1",
           },
           body: JSON.stringify({
             tenantId: SHARED_ORDURA_IDS.tenantRaydan,
@@ -274,7 +277,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${custAToken}`,
+            Cookie: custAToken, "X-Partner-Customer-Request": "1",
           },
           body: JSON.stringify({
             tenantId: SHARED_ORDURA_IDS.tenantRaydan,
@@ -301,14 +304,14 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
 
       // Foreign orders are reported as not found.
       const crossCustRead = await fetch(`${base1}/api/sim/partner_a/orders/${orderARef}`, {
-        headers: { Authorization: `Bearer ${custA2Token}` },
+        headers: { Cookie: custA2Token, "X-Partner-Customer-Request": "1" },
       });
       expect(crossCustRead.status).toBe(404);
       const crossCustCancel = await fetch(`${base1}/api/sim/partner_a/orders/${orderARef}/status`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${custA2Token}`,
+          Cookie: custA2Token, "X-Partner-Customer-Request": "1",
         },
         body: JSON.stringify({ status: "CANCELLED" }),
       });
@@ -319,7 +322,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${custAToken}`,
+          Cookie: custAToken, "X-Partner-Customer-Request": "1",
         },
         body: JSON.stringify({ status: "DELIVERED" }),
       });
@@ -353,14 +356,14 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
     try {
       // Customer session survives restart!
       const meAfter = await fetch(`${base2}/api/sim/partner_a/customers/me`, {
-        headers: { Authorization: `Bearer ${custAToken}` },
+        headers: { Cookie: custAToken, "X-Partner-Customer-Request": "1" },
       });
       expect(meAfter.status).toBe(200);
       expect(((await meAfter.json()) as { customer: { phone: string } }).customer.phone).toBe(phone1);
 
       // Customer's order history survives restart!
       const myOrders = await fetch(`${base2}/api/sim/partner_a/customers/me/orders`, {
-        headers: { Authorization: `Bearer ${custAToken}` },
+        headers: { Cookie: custAToken, "X-Partner-Customer-Request": "1" },
       });
       expect(myOrders.status).toBe(200);
       const list = ((await myOrders.json()) as { orders: Array<{ orderRef: string }> }).orders;
@@ -384,7 +387,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
       // Duplicate sync idempotencyKey STILL ignored after restart!
       const replayAfterRestart = await fetch(`${base2}/api/sim/partner_a/sync/promotions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Partner-Sync-Token": syncToken },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", "X-Partner-Sync-Token": syncToken },
         body: JSON.stringify({
           idempotencyKey: promoSyncKey,
           syncVersion: 3,
@@ -411,7 +414,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
       // Ensure order ref sequence also stays intact after restart (no collision with orderARef)
       const nextOrderRes = await fetch(`${base2}/api/sim/partner_a/orders`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${custAToken}` },
+        headers: { "Content-Type": "application/json", Cookie: custAToken, "X-Partner-Customer-Request": "1" },
         body: JSON.stringify({
           tenantId: SHARED_ORDURA_IDS.tenantRaydan,
           branchId: SHARED_ORDURA_IDS.branchSanaaHadda,
@@ -428,10 +431,10 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
       // Logout revokes persisted session token (survives restart as revoked -> 401!)
       await fetch(`${base2}/api/sim/partner_a/customers/logout`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${custAToken}` },
+        headers: { Cookie: custAToken, "X-Partner-Customer-Request": "1" },
       });
       const afterLogout = await fetch(`${base2}/api/sim/partner_a/customers/me`, {
-        headers: { Authorization: `Bearer ${custAToken}` },
+        headers: { Cookie: custAToken, "X-Partner-Customer-Request": "1" },
       });
       expect(afterLogout.status).toBe(401);
 

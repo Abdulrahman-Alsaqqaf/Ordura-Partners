@@ -340,7 +340,7 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
       // Unauthorized sync call must be rejected with 401
       const unauthRes = await fetch(`${base}/api/sim/partner_a/sync/promotions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1" },
         body: JSON.stringify({}),
       });
       expect(unauthRes.status).toBe(401);
@@ -349,7 +349,7 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
       const syncRes = await fetch(`${base}/api/sim/partner_a/sync/promotions`, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json",
+          "Content-Type": "application/json", "X-Partner-Customer-Request": "1",
           "X-Partner-Sync-Token": "sync-secret-test-token",
         },
         body: JSON.stringify({
@@ -394,7 +394,7 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
       // Order creation over HTTP applies Partner A discount (4,400 + 800 delivery = 5,200 YER)
       const orderRes = await fetch(`${base}/api/sim/partner_a/orders`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer owner-partner_a" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", Cookie: "__Secure-ordura-partner_a=owner-partner_a" },
         body: JSON.stringify({
           tenantId: SHARED_ORDURA_IDS.tenantRaydan,
           branchId: SHARED_ORDURA_IDS.branchSanaaHadda,
@@ -434,11 +434,11 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
       });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/api/sim/" + brand;
-      const owner = { Authorization: "Bearer owner-" + brand };
-      const other = { Authorization: "Bearer other-" + brand };
+      const owner = { Cookie: "__Secure-ordura-" + brand + "=owner-" + brand, "X-Partner-Customer-Request": "1" };
+      const other = { Cookie: "__Secure-ordura-" + brand + "=other-" + brand, "X-Partner-Customer-Request": "1" };
       const post = (path: string, body: object, headers: Record<string, string> = {}) => fetch(base + path, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...headers },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", ...headers },
         body: JSON.stringify(body),
       });
 
@@ -450,6 +450,13 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
           selections: [{ canonicalMenuItemId: SHARED_ORDURA_IDS.itemBurmah, quantity: 1, modifierIds: [] }],
         };
         expect((await post("/orders", checkout)).status).toBe(401);
+        const missingProof = await fetch(base + "/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: owner.Cookie },
+          body: JSON.stringify(checkout),
+        });
+        expect(missingProof.status).toBe(403);
+        expect((await post("/orders", checkout, { ...owner, "Sec-Fetch-Site": "same-site" })).status).toBe(403);
         const created = await post("/orders", checkout, owner);
         expect(created.status).toBe(201);
         const { order } = await created.json();

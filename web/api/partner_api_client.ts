@@ -788,8 +788,10 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
   ): Promise<T> {
     const res = await fetch(`${this.baseUrlByBrand[brand]}${path}`, {
       ...init,
+      credentials: "same-origin",
       headers: {
         "Content-Type": "application/json",
+        "X-Partner-Customer-Request": "1",
         ...(init?.headers ?? {}),
       },
     });
@@ -819,38 +821,37 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
       readonly deliveryAddress?: string;
     },
   ): Promise<PartnerAuthResponse> {
-    return this.request_json<PartnerAuthResponse>(brand, `/${brand}/customers/register`, {
+    return this.request_json<Omit<PartnerAuthResponse, "sessionToken">>(brand, `/${brand}/customers/register`, {
       method: "POST",
       body: JSON.stringify(input),
-    });
+    }).then((auth) => ({ ...auth, sessionToken: crypto.randomUUID() }));
   }
 
   login_customer(
     brand: PartnerBrandKey,
     input: { readonly phone: string; readonly password: string },
   ): Promise<PartnerAuthResponse> {
-    return this.request_json<PartnerAuthResponse>(brand, `/${brand}/customers/login`, {
+    return this.request_json<Omit<PartnerAuthResponse, "sessionToken">>(brand, `/${brand}/customers/login`, {
       method: "POST",
       body: JSON.stringify(input),
-    });
+    }).then((auth) => ({ ...auth, sessionToken: crypto.randomUUID() }));
   }
 
-  async logout_customer(brand: PartnerBrandKey, sessionToken: string): Promise<void> {
+  async logout_customer(brand: PartnerBrandKey, _sessionToken: string): Promise<void> {
     await this.request_json<{ readonly ok: boolean }>(brand, `/${brand}/customers/logout`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${sessionToken}` },
+
     });
   }
 
   async get_current_customer(
     brand: PartnerBrandKey,
-    sessionToken: string,
+    _sessionToken: string,
   ): Promise<PartnerCustomerDTO | null> {
     try {
       const res = await this.request_json<{ readonly customer: PartnerCustomerDTO }>(
         brand,
         `/${brand}/customers/me`,
-        { headers: { Authorization: `Bearer ${sessionToken}` } },
       );
       return res.customer;
     } catch {
@@ -860,7 +861,7 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
 
   async update_customer_profile(
     brand: PartnerBrandKey,
-    sessionToken: string,
+    _sessionToken: string,
     input: { readonly fullName?: string; readonly deliveryAddress?: string },
   ): Promise<PartnerCustomerDTO> {
     const res = await this.request_json<{ readonly customer: PartnerCustomerDTO }>(
@@ -868,7 +869,7 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
       `/${brand}/customers/me`,
       {
         method: "PATCH",
-        headers: { Authorization: `Bearer ${sessionToken}` },
+
         body: JSON.stringify(input),
       },
     );
@@ -877,19 +878,18 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
 
   async list_customer_addresses(
     brand: PartnerBrandKey,
-    sessionToken: string,
+    _sessionToken: string,
   ): Promise<readonly PartnerAddressDTO[]> {
     const res = await this.request_json<{ readonly addresses: readonly PartnerAddressDTO[] }>(
       brand,
       `/${brand}/customers/me/addresses`,
-      { headers: { Authorization: `Bearer ${sessionToken}` } },
     );
     return res.addresses;
   }
 
   async create_customer_address(
     brand: PartnerBrandKey,
-    sessionToken: string,
+    _sessionToken: string,
     input: {
       readonly label: string;
       readonly city: string;
@@ -904,7 +904,7 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
       `/${brand}/customers/me/addresses`,
       {
         method: "POST",
-        headers: { Authorization: `Bearer ${sessionToken}` },
+
         body: JSON.stringify(input),
       },
     );
@@ -913,7 +913,7 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
 
   async update_customer_address(
     brand: PartnerBrandKey,
-    sessionToken: string,
+    _sessionToken: string,
     addressId: string,
     input: {
       readonly label?: string;
@@ -929,7 +929,7 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
       `/${brand}/customers/me/addresses/${encodeURIComponent(addressId)}`,
       {
         method: "PATCH",
-        headers: { Authorization: `Bearer ${sessionToken}` },
+
         body: JSON.stringify(input),
       },
     );
@@ -938,7 +938,7 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
 
   async delete_customer_address(
     brand: PartnerBrandKey,
-    sessionToken: string,
+    _sessionToken: string,
     addressId: string,
   ): Promise<void> {
     await this.request_json<{ readonly ok: boolean }>(
@@ -946,19 +946,18 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
       `/${brand}/customers/me/addresses/${encodeURIComponent(addressId)}`,
       {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${sessionToken}` },
+
       },
     );
   }
 
   async list_my_orders(
     brand: PartnerBrandKey,
-    sessionToken: string,
+    _sessionToken: string,
   ): Promise<readonly PartnerOrderRecord[]> {
     const res = await this.request_json<{ readonly orders: readonly PartnerOrderRecord[] }>(
       brand,
       `/${brand}/customers/me/orders`,
-      { headers: { Authorization: `Bearer ${sessionToken}` } },
     );
     return res.orders;
   }
@@ -966,13 +965,12 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
   async get_order_by_ref(
     brand: PartnerBrandKey,
     orderRef: string,
-    sessionToken?: string | null,
+    _sessionToken?: string | null,
   ): Promise<PartnerOrderRecord | null> {
     try {
       const res = await this.request_json<{ readonly order: PartnerOrderRecord }>(
         brand,
         `/${brand}/orders/${encodeURIComponent(orderRef)}`,
-        { headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined },
       );
       return res.order;
     } catch {
@@ -983,14 +981,14 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
   create_order(
     brand: PartnerBrandKey,
     input: ClientCreateOrderInput,
-    sessionToken?: string | null,
+    _sessionToken?: string | null,
   ) {
     return this.request_json<{
       readonly order: PartnerOrderRecord;
       readonly isDuplicateClientRequest: boolean;
     }>(brand, `/${brand}/orders`, {
       method: "POST",
-      headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
+
       body: JSON.stringify(input),
     });
   }
@@ -1000,14 +998,14 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
     orderRef: string,
     status: CanonicalOrderStatus,
     options?: { readonly cancelReason?: string; readonly omitPartnerBNoticeId?: boolean },
-    sessionToken?: string | null,
+    _sessionToken?: string | null,
   ): Promise<PartnerOrderRecord> {
     const res = await this.request_json<{ readonly order: PartnerOrderRecord }>(
       brand,
       `/${brand}/orders/${encodeURIComponent(orderRef)}/status`,
       {
         method: "POST",
-        headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
+
         body: JSON.stringify({ status, ...options }),
       },
     );

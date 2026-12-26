@@ -57,13 +57,30 @@ function is_placeholder(value: string | undefined): boolean {
   return value.trim().startsWith("REPLACE_WITH_");
 }
 
-function extract_bearer_token(req: IncomingMessage): string | null {
-  const auth = req.headers.authorization;
-  if (!auth || typeof auth !== "string") {
-    return null;
-  }
-  const m = /^Bearer\s+(.+)$/i.exec(auth.trim());
-  return m?.[1]?.trim() || null;
+function session_cookie_name(brand: PartnerBrandKey): string {
+  return "__Secure-ordura-" + brand;
+}
+
+function extract_session_cookie(req: IncomingMessage, brand: PartnerBrandKey): string | null {
+  const prefix = session_cookie_name(brand) + "=";
+  const matches = (req.headers.cookie ?? "").split(";").map((part) => part.trim())
+    .filter((part) => part.startsWith(prefix));
+  if (matches.length !== 1) return null;
+  const value = matches[0]!.slice(prefix.length);
+  return /^[A-Za-z0-9_-]+$/.test(value) ? value : null;
+}
+
+function set_session_cookie(
+  res: ServerResponse, brand: PartnerBrandKey, token: string, expiresAtIso?: string,
+): void {
+  const maxAge = expiresAtIso
+    ? Math.max(0, Math.floor((Date.parse(expiresAtIso) - Date.now()) / 1000))
+    : 0;
+  res.setHeader(
+    "Set-Cookie",
+    session_cookie_name(brand) + "=" + token + "; Path=/api/sim/" + brand +
+      "; Max-Age=" + maxAge + "; HttpOnly; Secure; SameSite=Strict",
+  );
 }
 
 function build_cors_headers(
@@ -78,7 +95,7 @@ function build_cors_headers(
     "Access-Control-Allow-Origin": origin,
     Vary: "Origin",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-Partner-Sync-Token, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, X-Partner-Sync-Token, X-Partner-Customer-Request",
   };
 }
 
@@ -136,7 +153,7 @@ async function resolve_optional_customer(
   brand: PartnerBrandKey,
   req: IncomingMessage,
 ): Promise<PartnerCustomerDTO | null> {
-  const token = extract_bearer_token(req);
+  const token = extract_session_cookie(req, brand);
   if (!token) {
     return null;
   }
@@ -253,6 +270,16 @@ export function create_partner_sim_server(options?: {
         && operationsToken?.trim() !== operationsTokens[otherBrand]?.trim()
         && matches_service_token(req.headers["x-partner-operations-token"], operationsToken);
 
+      const isCustomerRoute = subPath.startsWith("/customers/")
+        || (subPath === "/orders" || subPath.startsWith("/orders/")) && !isOperator;
+      if (isCustomerRoute) {
+        const fetchSite = req.headers["sec-fetch-site"];
+        if ((fetchSite && fetchSite !== "same-origin" && (fetchSite !== "none" || method !== "GET"))
+            || (method !== "GET" && req.headers["x-partner-customer-request"] !== "1")) {
+          throw new PartnerStoreError("FORBIDDEN_CUSTOMER_ORIGIN", 403, "طلب جلسة العميل غير مسموح.");
+        }
+      }
+
       if (method === "GET" && subPath === "/bootstrap") {
         const summary = store.get_status_summary();
         const restaurants = await store.get_restaurants(brand);
@@ -304,7 +331,8 @@ export function create_partner_sim_server(options?: {
         }
         const body = await read_json_body<RegisterCustomerInput>(req);
         const auth = await store.register_customer(brand, body);
-        send_json(req, res, 201, auth, allowedOrigins);
+        set_session_cookie(res, brand, auth.sessionToken, auth.expiresAtIso);
+        send_json(req, res, 201, { customer: auth.customer, expiresAtIso: auth.expiresAtIso }, allowedOrigins);
         return;
       }
 
@@ -315,15 +343,17 @@ export function create_partner_sim_server(options?: {
         }
         const body = await read_json_body<LoginCustomerInput>(req);
         const auth = await store.login_customer(brand, body);
-        send_json(req, res, 200, auth, allowedOrigins);
+        set_session_cookie(res, brand, auth.sessionToken, auth.expiresAtIso);
+        send_json(req, res, 200, { customer: auth.customer, expiresAtIso: auth.expiresAtIso }, allowedOrigins);
         return;
       }
 
       if (method === "POST" && subPath === "/customers/logout") {
-        const token = extract_bearer_token(req);
+        const token = extract_session_cookie(req, brand);
         if (token && store.logout_customer) {
           await store.logout_customer(brand, token);
         }
+        set_session_cookie(res, brand, "");
         send_json(req, res, 200, { ok: true }, allowedOrigins);
         return;
       }

@@ -109,7 +109,7 @@ function create_contract_ordura_server(options: {
   const transientQueue = [...(options.failNextWith ?? [])];
 
   const sendJson = (res: ServerResponse, code: number, body: unknown, extra?: Record<string, string>) => {
-    res.writeHead(code, { "Content-Type": "application/json", ...(extra ?? {}) });
+    res.writeHead(code, { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", ...(extra ?? {}) });
     res.end(JSON.stringify(body));
   };
 
@@ -282,7 +282,7 @@ describe("Ordura-Partners BFF <-> ORDURA API Contract Integration Tests", () => 
       // 2. Partner A creates order -> survives 503 + 429 retries -> ACCEPTED (RECEIVED)
       const paOrderRes = await fetch(`${bffBase}/api/sim/partner_a/orders`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer owner-partner_a" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", Cookie: "__Secure-ordura-partner_a=owner-partner_a" },
         body: JSON.stringify({
           tenantId: SHARED_ORDURA_IDS.tenantRaydan,
           branchId: SHARED_ORDURA_IDS.branchSanaaHadda,
@@ -305,7 +305,7 @@ describe("Ordura-Partners BFF <-> ORDURA API Contract Integration Tests", () => 
       ordura.eventsById.get(paRawEventId)!.succeededJobsCount = 1;
       const refreshedRes = await fetch(
         `${bffBase}/api/sim/partner_a/orders/${paOrder.orderRef}/receipts/refresh`,
-        { method: "POST", headers: { Authorization: "Bearer owner-partner_a" } },
+        { method: "POST", headers: { Cookie: "__Secure-ordura-partner_a=owner-partner_a", "X-Partner-Customer-Request": "1" } },
       );
       expect(refreshedRes.status).toBe(200);
       const refreshed = (await refreshedRes.json()) as { order: { deliveries: Array<{ state: string; orduraDerivedState: string; orduraSucceededJobsCount: number }> } };
@@ -317,7 +317,7 @@ describe("Ordura-Partners BFF <-> ORDURA API Contract Integration Tests", () => 
       const beforeCount = ordura.receivedPayloads.length;
       const dupRes = await fetch(`${bffBase}/api/sim/partner_a/orders/${paOrder.orderRef}/duplicate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Partner-Operations-Token": "integration-operator-a" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", "X-Partner-Operations-Token": "integration-operator-a" },
         body: JSON.stringify({ deliveryId: paOrder.deliveries[0]!.deliveryId }),
       });
       expect(dupRes.status).toBe(200);
@@ -329,7 +329,7 @@ describe("Ordura-Partners BFF <-> ORDURA API Contract Integration Tests", () => 
       // 5. Partner A STATUS_CHANGE carries revision_seq (VERSION freshness mode safe)
       const stRes = await fetch(`${bffBase}/api/sim/partner_a/orders/${paOrder.orderRef}/status`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Partner-Operations-Token": "integration-operator-a" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", "X-Partner-Operations-Token": "integration-operator-a" },
         body: JSON.stringify({ status: "PENDING_CONFIRMATION" }),
       });
       expect(stRes.status).toBe(200);
@@ -340,7 +340,7 @@ describe("Ordura-Partners BFF <-> ORDURA API Contract Integration Tests", () => 
       // 6. Partner B creates order (flat local-time payload + MOCK-B-OUTLET-202)
       const pbOrderRes = await fetch(`${bffBase}/api/sim/partner_b/orders`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer owner-partner_b" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", Cookie: "__Secure-ordura-partner_b=owner-partner_b" },
         body: JSON.stringify({
           tenantId: SHARED_ORDURA_IDS.tenantRaydan,
           branchId: SHARED_ORDURA_IDS.branchSanaaHadda,

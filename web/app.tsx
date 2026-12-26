@@ -142,7 +142,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
   const [cart, setCart] = useState<CartSelection[]>([...initialCart.items]);
   const [cartOpen, setCartOpen] = useState(false);
   const [deliveryAddress, setDeliveryAddress] = useState("");
-  const [sessionToken, setSessionToken] = useState<string | null>(() => read_session_token(brandKey));
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [customer, setCustomer] = useState<PartnerCustomerDTO | null>(null);
   const [addresses, setAddresses] = useState<readonly PartnerAddressDTO[]>([]);
   const [loadedOrders, setLoadedOrders] = useState<{
@@ -281,8 +281,10 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
   useEffect(() => {
     if (!client) return;
     let cancelled = false;
-    const tok = read_session_token(brandKey);
-    setSessionToken(tok);
+    const browserSession = client.mode === "bff";
+    if (browserSession) write_session_token(brandKey, null);
+    const tok = browserSession ? crypto.randomUUID() : read_session_token(brandKey);
+    setSessionToken(null);
     if (!tok || !client.get_current_customer) {
       setCustomer(null);
       setAddresses([]);
@@ -292,6 +294,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
     void client.get_current_customer(brandKey, tok).then((found) => {
       if (cancelled) return;
       if (found) {
+        setSessionToken(tok);
         setCustomer(found);
         setDeliveryAddress((prev) => prev || found.deliveryAddress);
         void loadAddresses(client, tok).catch(() => undefined);
@@ -444,7 +447,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
     setAuthError(null);
     try {
       const auth = await client.register_customer(brandKey, input);
-      write_session_token(brandKey, auth.sessionToken);
+      if (client.mode === "local") write_session_token(brandKey, auth.sessionToken);
       setSessionToken(auth.sessionToken);
       setCustomer(auth.customer);
       setDeliveryAddress(auth.customer.deliveryAddress);
@@ -471,7 +474,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
     setAuthError(null);
     try {
       const auth = await client.login_customer(brandKey, input);
-      write_session_token(brandKey, auth.sessionToken);
+      if (client.mode === "local") write_session_token(brandKey, auth.sessionToken);
       setSessionToken(auth.sessionToken);
       setCustomer(auth.customer);
       setDeliveryAddress(auth.customer.deliveryAddress);
@@ -489,6 +492,14 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
   };
 
   const handleLogoutCustomer = async () => {
+    if (client?.logout_customer && sessionToken) {
+      try {
+        await client.logout_customer(brandKey, sessionToken);
+      } catch {
+        setFeedback({ kind: "error", text: "تعذّر تسجيل الخروج. حاول مرة أخرى عند عودة الاتصال." });
+        return;
+      }
+    }
     orderLoadId.current += 1;
     write_session_token(brandKey, null);
     setSessionToken(null);
@@ -497,9 +508,6 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
     setLoadedOrders(null);
     setDeliveryAddress("");
     pendingReqIdRef.current = null;
-    if (client?.logout_customer && sessionToken) {
-      await client.logout_customer(brandKey, sessionToken).catch(() => undefined);
-    }
     setFeedback({ kind: "info", text: `تم تسجيل الخروج من ${brandConfig.nameAr}.` });
   };
 
