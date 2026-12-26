@@ -145,7 +145,15 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
   const [sessionToken, setSessionToken] = useState<string | null>(() => read_session_token(brandKey));
   const [customer, setCustomer] = useState<PartnerCustomerDTO | null>(null);
   const [addresses, setAddresses] = useState<readonly PartnerAddressDTO[]>([]);
-  const [customerOrders, setCustomerOrders] = useState<readonly PartnerOrderRecord[]>([]);
+  const [loadedOrders, setLoadedOrders] = useState<{
+    brand: PartnerBrandKey;
+    token: string | null;
+    orders: readonly PartnerOrderRecord[];
+  } | null>(null);
+  const customerOrders = loadedOrders && loadedOrders.brand === brandKey && loadedOrders.token === sessionToken
+    ? loadedOrders.orders
+    : [];
+  const orderLoadId = useRef(0);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -202,24 +210,21 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
 
   const loadOrders = useCallback(
     async (activeClient: PartnerApiClient, token: string | null) => {
+      const loadId = ++orderLoadId.current;
+      let orders: readonly PartnerOrderRecord[] = [];
       if (token && activeClient.list_my_orders) {
-        const list = await activeClient.list_my_orders(brandKey, token);
-        setCustomerOrders(list);
-        return;
+        orders = await activeClient.list_my_orders(brandKey, token);
+      } else if (activeClient.mode === "local" && activeClient.get_order_by_ref) {
+        const loaded = await Promise.all(
+          read_guest_order_refs(brandKey).map((ref) => activeClient.get_order_by_ref!(brandKey, ref, null)),
+        );
+        orders = loaded
+          .filter((order): order is PartnerOrderRecord => order !== null)
+          .sort((a, b) => b.placedAtIso.localeCompare(a.placedAtIso));
       }
-      const refs = read_guest_order_refs(brandKey);
-      if (refs.length === 0 || !activeClient.get_order_by_ref) {
-        setCustomerOrders([]);
-        return;
+      if (loadId === orderLoadId.current) {
+        setLoadedOrders({ brand: brandKey, token, orders });
       }
-      const loaded = await Promise.all(
-        refs.map((ref) => activeClient.get_order_by_ref!(brandKey, ref, null)),
-      );
-      setCustomerOrders(
-        loaded
-          .filter((o): o is PartnerOrderRecord => o !== null)
-          .sort((a, b) => b.placedAtIso.localeCompare(a.placedAtIso)),
-      );
     },
     [brandKey],
   );
@@ -484,14 +489,17 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
   };
 
   const handleLogoutCustomer = async () => {
-    if (client?.logout_customer && sessionToken) {
-      await client.logout_customer(brandKey, sessionToken).catch(() => undefined);
-    }
+    orderLoadId.current += 1;
     write_session_token(brandKey, null);
     setSessionToken(null);
     setCustomer(null);
     setAddresses([]);
-    setCustomerOrders([]);
+    setLoadedOrders(null);
+    setDeliveryAddress("");
+    pendingReqIdRef.current = null;
+    if (client?.logout_customer && sessionToken) {
+      await client.logout_customer(brandKey, sessionToken).catch(() => undefined);
+    }
     setFeedback({ kind: "info", text: `تم تسجيل الخروج من ${brandConfig.nameAr}.` });
   };
 
@@ -539,6 +547,13 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
       });
       return;
     }
+    if (client.mode === "bff" && (!sessionToken || !customer)) {
+      setCartOpen(false);
+      setAuthError(null);
+      setAuthModalOpen(true);
+      setFeedback({ kind: "info", text: "سجّل الدخول لإرسال طلبك ومتابعته. ستبقى الأصناف في السلة." });
+      return;
+    }
     if (!deliveryAddress.trim()) {
       setFeedback({ kind: "error", text: "يرجى إدخال أو اختيار عنوان التوصيل قبل تأكيد الطلب." });
       return;
@@ -559,7 +574,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
         },
         sessionToken,
       );
-      if (!sessionToken) {
+      if (client.mode === "local" && !sessionToken) {
         const refs = read_guest_order_refs(brandKey);
         if (!refs.includes(result.order.orderRef)) {
           write_json(guest_orders_key(brandKey), [result.order.orderRef, ...refs].slice(0, 20));
@@ -595,7 +610,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
     try {
       await client.update_order_status(brandKey, orderRef, "CANCELLED", {
         cancelReason: "إلغاء بطلب العميل",
-      });
+      }, sessionToken);
       await loadOrders(client, sessionToken);
       setFeedback({ kind: "info", text: `تم إلغاء الطلب ${orderRef}.` });
     } catch (err) {

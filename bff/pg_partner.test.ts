@@ -299,11 +299,11 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
       expect(o1.order.totalMinor).toBe(5_300_000);
       expect(o1.order.customerName).toBe("أحمد الصنعاني");
 
-      // Cross-customer order isolation: Customer 2 gets 403 on Customer 1's order!
+      // Foreign orders are reported as not found.
       const crossCustRead = await fetch(`${base1}/api/sim/partner_a/orders/${orderARef}`, {
         headers: { Authorization: `Bearer ${custA2Token}` },
       });
-      expect(crossCustRead.status).toBe(403);
+      expect(crossCustRead.status).toBe(404);
       const crossCustCancel = await fetch(`${base1}/api/sim/partner_a/orders/${orderARef}/status`, {
         method: "POST",
         headers: {
@@ -312,7 +312,7 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
         },
         body: JSON.stringify({ status: "CANCELLED" }),
       });
-      expect(crossCustCancel.status).toBe(403);
+      expect(crossCustCancel.status).toBe(404);
 
       // Customer 1 cannot jump status to DELIVERED (403)
       const custForgeStatus = await fetch(`${base1}/api/sim/partner_a/orders/${orderARef}/status`, {

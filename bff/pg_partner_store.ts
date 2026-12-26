@@ -1358,6 +1358,9 @@ export class PgPartnerStore implements PartnerBffStore {
     if (existingPre.rows[0]) {
       const existingOrder = await this.get_order(brand, String(existingPre.rows[0].order_ref));
       if (existingOrder) {
+        if ((existingOrder.customerId ?? null) !== (input.customerId ?? null)) {
+          throw new PartnerStoreError("ORDER_REQUEST_CONFLICT", 409, "معرّف الطلب مستخدم بالفعل.");
+        }
         return { order: existingOrder, isDuplicateClientRequest: true };
       }
     }
@@ -1466,6 +1469,9 @@ export class PgPartnerStore implements PartnerBffStore {
         if (!winner) {
           throw new PartnerStoreError("ORDER_RACE_NOT_FOUND", 409, "تعذر قراءة الطلب المكرر.");
         }
+        if ((winner.customerId ?? null) !== (input.customerId ?? null)) {
+          throw new PartnerStoreError("ORDER_REQUEST_CONFLICT", 409, "معرّف الطلب مستخدم بالفعل.");
+        }
         return { order: winner, isDuplicateClientRequest: true };
       }
 
@@ -1560,9 +1566,9 @@ export class PgPartnerStore implements PartnerBffStore {
       if (options?.actorCustomerId) {
         if (!curRow.customer_id || String(curRow.customer_id) !== options.actorCustomerId) {
           throw new PartnerStoreError(
-            "FORBIDDEN_ORDER_OWNER",
-            403,
-            "غير مصرح لك بتعديل طلب عميل آخر.",
+            "ORDER_NOT_FOUND",
+            404,
+            "الطلب غير موجود.",
           );
         }
         if (nextStatus !== "CANCELLED") {
@@ -1575,6 +1581,9 @@ export class PgPartnerStore implements PartnerBffStore {
       }
 
       const currentStatus = String(curRow.status) as CanonicalOrderStatus;
+      if (options?.actorCustomerId && currentStatus !== "NEW" && currentStatus !== "PENDING_CONFIRMATION") {
+        throw new PartnerStoreError("CUSTOMER_CANCELLATION_CLOSED", 409, "انتهت مهلة إلغاء الطلب من التطبيق.");
+      }
       if (currentStatus === "DELIVERED" || currentStatus === "CANCELLED") {
         throw new PartnerStoreError(
           "INVALID_ORDER_TRANSITION",

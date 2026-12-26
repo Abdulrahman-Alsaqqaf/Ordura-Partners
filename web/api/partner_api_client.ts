@@ -143,6 +143,7 @@ export interface PartnerApiClient {
     orderRef: string,
     status: CanonicalOrderStatus,
     options?: { readonly cancelReason?: string; readonly omitPartnerBNoticeId?: boolean },
+    sessionToken?: string | null,
   ): Promise<PartnerOrderRecord>;
   replay_or_retry_delivery(
     brand: PartnerBrandKey,
@@ -999,12 +1000,14 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
     orderRef: string,
     status: CanonicalOrderStatus,
     options?: { readonly cancelReason?: string; readonly omitPartnerBNoticeId?: boolean },
+    sessionToken?: string | null,
   ): Promise<PartnerOrderRecord> {
     const res = await this.request_json<{ readonly order: PartnerOrderRecord }>(
       brand,
       `/${brand}/orders/${encodeURIComponent(orderRef)}/status`,
       {
         method: "POST",
+        headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
         body: JSON.stringify({ status, ...options }),
       },
     );

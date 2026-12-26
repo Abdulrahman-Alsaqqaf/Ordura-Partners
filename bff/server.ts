@@ -2,8 +2,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { is_partner_brand_key, PARTNER_BRANDS, type PartnerBrandKey } from "../shared/brands.ts";
+import { CANONICAL_STATUS_SEQUENCE, type CanonicalOrderStatus } from "../shared/models.ts";
 import type {
-  CanonicalOrderStatus,
   CatalogSyncPayload,
   OrduraOrderStatusSyncPayload,
   PartnerCustomerDTO,
@@ -121,21 +121,14 @@ async function read_json_body<T>(req: IncomingMessage): Promise<T> {
   }
 }
 
-function verify_sync_token(
-  req: IncomingMessage,
-  expectedToken: string | undefined,
-  mode: PartnerBffMode,
-): boolean {
-  if (is_placeholder(expectedToken)) {
-    return mode === "demo";
-  }
-  const provided = String(req.headers["x-partner-sync-token"] ?? "");
-  const a = Buffer.from(provided, "utf-8");
-  const b = Buffer.from(expectedToken!.trim(), "utf-8");
-  if (a.length !== b.length) {
+function matches_service_token(provided: string | string[] | undefined, expected: string | undefined): boolean {
+  const token = expected?.trim();
+  if (!token || is_placeholder(token) || typeof provided !== "string") {
     return false;
   }
-  return timingSafeEqual(a, b);
+  const actual = Buffer.from(provided, "utf-8");
+  const configured = Buffer.from(token, "utf-8");
+  return actual.length === configured.length && timingSafeEqual(actual, configured);
 }
 
 async function resolve_optional_customer(
@@ -157,13 +150,43 @@ async function resolve_optional_customer(
   return customer;
 }
 
+async function require_customer(
+  store: PartnerBffStore,
+  brand: PartnerBrandKey,
+  req: IncomingMessage,
+): Promise<PartnerCustomerDTO> {
+  const customer = await resolve_optional_customer(store, brand, req);
+  if (!customer) {
+    throw new PartnerStoreError("UNAUTHORIZED_SESSION", 401, "يلزم تسجيل الدخول لمتابعة طلباتك.");
+  }
+  return customer;
+}
+
+async function require_owned_order(
+  store: PartnerBffStore,
+  brand: PartnerBrandKey,
+  orderRef: string,
+  customer: PartnerCustomerDTO,
+) {
+  const order = await store.get_order(brand, orderRef);
+  if (!order || order.customerId !== customer.customerId) {
+    throw new PartnerStoreError("ORDER_NOT_FOUND", 404, "الطلب غير موجود.");
+  }
+  return order;
+}
+
 export function create_partner_sim_server(options?: {
   readonly store?: PartnerBffStore;
   readonly syncSharedToken?: string;
+  readonly operationsTokens?: Readonly<Partial<Record<PartnerBrandKey, string>>>;
   readonly allowedOrigins?: readonly string[];
 }) {
   const store: PartnerBffStore = options?.store ?? build_default_store_from_env().store;
   const syncSharedToken = options?.syncSharedToken ?? process.env.PARTNER_SYNC_SHARED_TOKEN;
+  const operationsTokens = options?.operationsTokens ?? {
+    partner_a: process.env.PARTNER_A_OPERATIONS_TOKEN,
+    partner_b: process.env.PARTNER_B_OPERATIONS_TOKEN,
+  };
   const allowedOrigins = options?.allowedOrigins
     ? new Set(options.allowedOrigins.map((o) => o.replace(/\/+$/, "")))
     : parse_allowed_origins(process.env.PARTNER_ALLOWED_ORIGINS);
@@ -224,14 +247,15 @@ export function create_partner_sim_server(options?: {
 
       const brand: PartnerBrandKey = brandMatch[1];
       const subPath = brandMatch[2] ?? "/";
+      const operationsToken = operationsTokens[brand];
+      const otherBrand = brand === "partner_a" ? "partner_b" : "partner_a";
+      const isOperator = operationsToken?.trim() !== syncSharedToken?.trim()
+        && operationsToken?.trim() !== operationsTokens[otherBrand]?.trim()
+        && matches_service_token(req.headers["x-partner-operations-token"], operationsToken);
 
       if (method === "GET" && subPath === "/bootstrap") {
         const summary = store.get_status_summary();
-        const [restaurants, orders, syncAuditLog] = await Promise.all([
-          store.get_restaurants(brand),
-          store.list_orders(brand),
-          store.get_sync_audit_log(brand),
-        ]);
+        const restaurants = await store.get_restaurants(brand);
         const catalogs: Record<string, unknown> = {};
         const promotions: Record<string, unknown> = {};
         for (const r of restaurants) {
@@ -250,8 +274,8 @@ export function create_partner_sim_server(options?: {
             restaurants,
             catalogs,
             promotions,
-            orders,
-            syncAuditLog,
+            orders: [],
+            syncAuditLog: [],
           },
           allowedOrigins,
         );
@@ -417,14 +441,14 @@ export function create_partner_sim_server(options?: {
 
       // --- Orders ---
       if (method === "POST" && subPath === "/orders") {
-        const customer = await resolve_optional_customer(store, brand, req);
+        const customer = await require_customer(store, brand, req);
         const body = await read_json_body<CreateOrderInput>(req);
         const result = await store.create_order(brand, {
           ...body,
-          customerId: customer?.customerId ?? null,
-          customerName: customer?.fullName ?? body.customerName ?? null,
-          customerPhone: customer?.phone ?? body.customerPhone ?? null,
-          deliveryAddress: body.deliveryAddress?.trim() || customer?.deliveryAddress || null,
+          customerId: customer.customerId,
+          customerName: customer.fullName,
+          customerPhone: customer.phone,
+          deliveryAddress: body.deliveryAddress?.trim() || customer.deliveryAddress || null,
         });
         send_json(req, res, result.isDuplicateClientRequest ? 200 : 201, result, allowedOrigins);
         return;
@@ -432,31 +456,33 @@ export function create_partner_sim_server(options?: {
 
       const singleOrderMatch = /^\/orders\/([^/]+)$/.exec(subPath);
       if (method === "GET" && singleOrderMatch && singleOrderMatch[1]) {
-        const customer = await resolve_optional_customer(store, brand, req);
-        const order = await store.get_order(brand, decodeURIComponent(singleOrderMatch[1]));
-        if (!order) {
-          send_json(req, res, 404, { error: "ORDER_NOT_FOUND" }, allowedOrigins);
-          return;
-        }
-        if (customer && order.customerId !== customer.customerId) {
-          send_json(req, res, 403, { error: "FORBIDDEN_ORDER_OWNER" }, allowedOrigins);
-          return;
-        }
+        const customer = await require_customer(store, brand, req);
+        const order = await require_owned_order(store, brand, decodeURIComponent(singleOrderMatch[1]), customer);
         send_json(req, res, 200, { order }, allowedOrigins);
         return;
       }
 
       const statusMatch = /^\/orders\/([^/]+)\/status$/.exec(subPath);
       if (method === "POST" && statusMatch && statusMatch[1]) {
-        const customer = await resolve_optional_customer(store, brand, req);
+        const customer = isOperator ? null : await require_customer(store, brand, req);
+        const orderRef = decodeURIComponent(statusMatch[1]);
+        if (customer) {
+          await require_owned_order(store, brand, orderRef, customer);
+        }
         const body = await read_json_body<{
           status: CanonicalOrderStatus;
           cancelReason?: string;
           omitPartnerBNoticeId?: boolean;
         }>(req);
+        if (!body || (body.status !== "CANCELLED" && !CANONICAL_STATUS_SEQUENCE.includes(body.status))) {
+          throw new PartnerStoreError("INVALID_ORDER_STATUS", 422, "حالة الطلب غير صالحة.");
+        }
+        if (customer && body.status !== "CANCELLED") {
+          throw new PartnerStoreError("FORBIDDEN_STATUS_ACTION", 403, "يمكن للعميل إلغاء طلبه فقط.");
+        }
         const updated = await store.update_order_status(
           brand,
-          decodeURIComponent(statusMatch[1]),
+          orderRef,
           body.status,
           {
             cancelReason: body.cancelReason,
@@ -470,13 +496,21 @@ export function create_partner_sim_server(options?: {
 
       const refreshMatch = /^\/orders\/([^/]+)\/receipts\/refresh$/.exec(subPath);
       if (method === "POST" && refreshMatch && refreshMatch[1]) {
-        const updated = await store.refresh_order_receipts(brand, decodeURIComponent(refreshMatch[1]));
+        const orderRef = decodeURIComponent(refreshMatch[1]);
+        if (!isOperator) {
+          const customer = await require_customer(store, brand, req);
+          await require_owned_order(store, brand, orderRef, customer);
+        }
+        const updated = await store.refresh_order_receipts(brand, orderRef);
         send_json(req, res, 200, { order: updated }, allowedOrigins);
         return;
       }
 
       const replayMatch = /^\/orders\/([^/]+)\/(duplicate|retry)$/.exec(subPath);
       if (method === "POST" && replayMatch && replayMatch[1] && replayMatch[2]) {
+        if (!isOperator) {
+          throw new PartnerStoreError("UNAUTHORIZED_OPERATIONS", 401, "يلزم تصريح تشغيل الشريك.");
+        }
         const body = await read_json_body<{ deliveryId: string }>(req);
         const updated = await store.replay_or_retry_delivery(
           brand,
@@ -490,7 +524,7 @@ export function create_partner_sim_server(options?: {
 
       // --- Inbound ORDURA Partner Sync Receiver endpoints ---
       if (subPath.startsWith("/sync/")) {
-        if (!verify_sync_token(req, syncSharedToken, store.mode)) {
+        if (!matches_service_token(req.headers["x-partner-sync-token"], syncSharedToken)) {
           send_json(req, res, 401, { error: "UNAUTHORIZED_SYNC_TOKEN" }, allowedOrigins);
           return;
         }

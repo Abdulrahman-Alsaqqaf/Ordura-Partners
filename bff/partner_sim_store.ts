@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { PARTNER_BRANDS, type PartnerBrandKey } from "../shared/brands.ts";
 import type {
   CanonicalOrderStatus,
-  CartSelection,
   CatalogSyncPayload,
   InboundSyncAuditEntry,
   PartnerCatalogItem,
@@ -28,7 +27,7 @@ import {
 } from "./ordura_payload_builders.ts";
 import type { WebhookSigner } from "./ordura_signer.ts";
 
-import type { PartnerBffStore, PartnerStatusSummary } from "./partner_store_types.ts";
+import { PartnerStoreError, type CreateOrderInput, type PartnerBffStore, type PartnerStatusSummary } from "./partner_store_types.ts";
 
 export type PartnerBffMode = "live" | "demo";
 
@@ -88,13 +87,7 @@ interface PartnerState {
   orderSeq: number;
 }
 
-export interface CreateOrderInput {
-  readonly tenantId: string;
-  readonly branchId: string;
-  readonly clientRequestId: string;
-  readonly selections: readonly CartSelection[];
-  readonly omitPartnerBNoticeId?: boolean;
-}
+export type { CreateOrderInput } from "./partner_store_types.ts";
 
 export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
   private readonly baseUrl: string;
@@ -595,6 +588,9 @@ export class PartnerSimulatorStore implements PartnerBffStore {
     if (existingRef) {
       const existingOrder = state.ordersByRef.get(existingRef);
       if (existingOrder) {
+        if ((existingOrder.customerId ?? null) !== (input.customerId ?? null)) {
+          throw new PartnerStoreError("ORDER_REQUEST_CONFLICT", 409, "معرّف الطلب مستخدم بالفعل.");
+        }
         return { order: existingOrder, isDuplicateClientRequest: true };
       }
     }
@@ -635,6 +631,10 @@ export class PartnerSimulatorStore implements PartnerBffStore {
       branchId: branch.branchId,
       branchNameAr: branch.branchNameAr,
       externalStoreId: branch.externalStoreId,
+      customerId: input.customerId ?? null,
+      customerName: input.customerName ?? null,
+      customerPhone: input.customerPhone ?? null,
+      deliveryAddress: input.deliveryAddress ?? null,
       clientRequestId: input.clientRequestId,
       revisionSeq: 1,
       status: "NEW",
@@ -704,12 +704,31 @@ export class PartnerSimulatorStore implements PartnerBffStore {
     brand: PartnerBrandKey,
     orderRef: string,
     nextStatus: CanonicalOrderStatus,
-    options?: { readonly cancelReason?: string; readonly omitPartnerBNoticeId?: boolean },
+    options?: {
+      readonly cancelReason?: string;
+      readonly omitPartnerBNoticeId?: boolean;
+      readonly actorCustomerId?: string;
+    },
   ): Promise<PartnerOrderRecord> {
     const state = this.states[brand];
     const current = state.ordersByRef.get(orderRef);
     if (!current) {
       throw new Error(`الطلب غير موجود: ${orderRef}`);
+    }
+
+    if (options?.actorCustomerId) {
+      if (current.customerId !== options.actorCustomerId) {
+        throw new PartnerStoreError("ORDER_NOT_FOUND", 404, "الطلب غير موجود.");
+      }
+      if (nextStatus !== "CANCELLED") {
+        throw new PartnerStoreError("FORBIDDEN_STATUS_ACTION", 403, "يمكن للعميل إلغاء طلبه فقط.");
+      }
+    }
+    if (options?.actorCustomerId && current.status !== "NEW" && current.status !== "PENDING_CONFIRMATION") {
+      throw new PartnerStoreError("CUSTOMER_CANCELLATION_CLOSED", 409, "انتهت مهلة إلغاء الطلب من التطبيق.");
+    }
+    if (current.status === "DELIVERED" || current.status === "CANCELLED") {
+      throw new PartnerStoreError("INVALID_ORDER_TRANSITION", 409, "الطلب في حالة نهائية.");
     }
 
     const nowIso = this.nowFn().toISOString();
