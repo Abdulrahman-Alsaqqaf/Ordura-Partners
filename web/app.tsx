@@ -4,6 +4,7 @@ import type {
   CanonicalOrderStatus,
   CartSelection,
   PartnerCatalogItem,
+  PartnerCustomerDTO,
 } from "../shared/models";
 import { compute_cart_totals } from "../shared/pricing";
 import { SHARED_ORDURA_IDS } from "../shared/seed_catalog";
@@ -13,6 +14,7 @@ import {
   type PartnerBootstrapPayload,
 } from "./api/partner_api_client";
 import { CartDrawer } from "./components/cart_drawer";
+import { CustomerAuthModal } from "./components/customer_auth_modal";
 import { MenuView } from "./components/menu_view";
 import { OrderTracker } from "./components/order_tracker";
 import { PartnerHeader, type PartnerTabKey } from "./components/partner_header";
@@ -49,6 +51,33 @@ function make_client_request_id(brand: PartnerBrandKey): string {
   return `req-${brand}-${Date.now()}-${rand}`;
 }
 
+function session_storage_key(brand: PartnerBrandKey): string {
+  return `ordura_partner_session_${brand}`;
+}
+
+function read_saved_session_token(brand: PartnerBrandKey): string | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage.getItem(session_storage_key(brand)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function save_session_token(brand: PartnerBrandKey, token: string | null): void {
+  try {
+    if (typeof window === "undefined") {
+      return;
+    }
+    if (token) {
+      window.localStorage.setItem(session_storage_key(brand), token);
+    } else {
+      window.localStorage.removeItem(session_storage_key(brand));
+    }
+  } catch {
+    // ignore storage quota/privacy restrictions
+  }
+}
+
 export function PartnerApp({
   client: injectedClient,
   initialBrand,
@@ -66,6 +95,14 @@ export function PartnerApp({
   );
   const [cart, setCart] = useState<CartSelection[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [sessionToken, setSessionToken] = useState<string | null>(() =>
+    read_saved_session_token(detect_initial_brand(initialBrand)),
+  );
+  const [customer, setCustomer] = useState<PartnerCustomerDTO | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [omitPartnerBNoticeId, setOmitPartnerBNoticeId] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -171,14 +208,108 @@ export function PartnerApp({
     }
   }, [activeRestaurant, activeBranch, cart, activeCatalog, activePromotions]);
 
+  useEffect(() => {
+    if (!client || !client.get_current_customer) {
+      return;
+    }
+    const token = read_saved_session_token(brandKey);
+    setSessionToken(token);
+    if (!token) {
+      setCustomer(null);
+      return;
+    }
+    let cancelled = false;
+    void client.get_current_customer(brandKey, token).then((found) => {
+      if (cancelled) {
+        return;
+      }
+      if (found) {
+        setCustomer(found);
+        setDeliveryAddress((prev) => prev || found.deliveryAddress);
+      } else {
+        save_session_token(brandKey, null);
+        setSessionToken(null);
+        setCustomer(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, brandKey]);
+
   const handleSwitchBrand = (nextBrand: PartnerBrandKey) => {
     setBrandKey(nextBrand);
     setCart([]);
     setCartOpen(false);
+    setCustomer(null);
+    setAuthError(null);
     setFeedback({
       kind: "info",
       text: `تم التبديل إلى ${PARTNER_BRANDS[nextBrand].nameAr} (${PARTNER_BRANDS[nextBrand].sourceCode}).`,
     });
+  };
+
+  const handleRegisterCustomer = async (input: {
+    readonly fullName: string;
+    readonly phone: string;
+    readonly password: string;
+    readonly deliveryAddress: string;
+  }) => {
+    if (!client?.register_customer) {
+      return;
+    }
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const auth = await client.register_customer(brandKey, input);
+      save_session_token(brandKey, auth.sessionToken);
+      setSessionToken(auth.sessionToken);
+      setCustomer(auth.customer);
+      setDeliveryAddress(auth.customer.deliveryAddress);
+      setAuthModalOpen(false);
+      setFeedback({
+        kind: "info",
+        text: `مرحباً ${auth.customer.fullName}! تم إنشاء حسابك في ${brandConfig.nameAr}.`,
+      });
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "تعذر إنشاء الحساب.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLoginCustomer = async (input: { readonly phone: string; readonly password: string }) => {
+    if (!client?.login_customer) {
+      return;
+    }
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const auth = await client.login_customer(brandKey, input);
+      save_session_token(brandKey, auth.sessionToken);
+      setSessionToken(auth.sessionToken);
+      setCustomer(auth.customer);
+      setDeliveryAddress(auth.customer.deliveryAddress);
+      setAuthModalOpen(false);
+      setFeedback({
+        kind: "info",
+        text: `تم تسجيل الدخول كـ ${auth.customer.fullName} في ${brandConfig.nameAr}.`,
+      });
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "تعذر تسجيل الدخول.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogoutCustomer = async () => {
+    if (client?.logout_customer && sessionToken) {
+      await client.logout_customer(brandKey, sessionToken).catch(() => undefined);
+    }
+    save_session_token(brandKey, null);
+    setSessionToken(null);
+    setCustomer(null);
+    setFeedback({ kind: "info", text: `تم تسجيل الخروج من ${brandConfig.nameAr}.` });
   };
 
   const handleAddToCart = (item: PartnerCatalogItem, modifierIds: readonly string[]) => {
@@ -230,13 +361,18 @@ export function PartnerApp({
     setIsSubmitting(true);
     setFeedback(null);
     try {
-      const result = await client.create_order(brandKey, {
-        tenantId: activeRestaurant.tenantId,
-        branchId: activeBranch.branchId,
-        clientRequestId: make_client_request_id(brandKey),
-        selections: cart,
-        omitPartnerBNoticeId: brandKey === "partner_b" ? omitPartnerBNoticeId : undefined,
-      });
+      const result = await client.create_order(
+        brandKey,
+        {
+          tenantId: activeRestaurant.tenantId,
+          branchId: activeBranch.branchId,
+          clientRequestId: make_client_request_id(brandKey),
+          selections: cart,
+          omitPartnerBNoticeId: brandKey === "partner_b" ? omitPartnerBNoticeId : undefined,
+          deliveryAddress: deliveryAddress.trim() || undefined,
+        },
+        sessionToken,
+      );
       await refreshBrandData(client, brandKey);
       setCart([]);
       setCartOpen(false);
@@ -491,6 +627,13 @@ export function PartnerApp({
         brand={brandConfig}
         clientMode={client?.mode ?? "local"}
         bffMode={data?.mode}
+        storage={data?.storage}
+        customer={customer}
+        onOpenAuth={() => {
+          setAuthError(null);
+          setAuthModalOpen(true);
+        }}
+        onLogout={() => void handleLogoutCustomer()}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         allowBrandSwitch={allowBrandSwitch}
@@ -572,6 +715,9 @@ export function PartnerApp({
         branchNameAr={activeBranch?.branchNameAr ?? ""}
         branchId={activeBranch?.branchId ?? ""}
         deliveryFeeMinor={activeRestaurant?.deliveryFeeMinor ?? 0}
+        customer={customer}
+        deliveryAddress={deliveryAddress}
+        onChangeDeliveryAddress={setDeliveryAddress}
         selections={cart}
         catalog={activeCatalog}
         promotions={activePromotions}
@@ -582,6 +728,16 @@ export function PartnerApp({
         onRemoveLine={handleRemoveCartLine}
         onSubmitOrder={() => void handleSubmitOrder()}
         onClose={() => setCartOpen(false)}
+      />
+
+      <CustomerAuthModal
+        isOpen={authModalOpen}
+        brand={brandConfig}
+        isBusy={authBusy}
+        errorMessage={authError}
+        onLogin={(input) => void handleLoginCustomer(input)}
+        onRegister={(input) => void handleRegisterCustomer(input)}
+        onClose={() => setAuthModalOpen(false)}
       />
     </div>
   );

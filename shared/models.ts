@@ -157,6 +157,21 @@ export interface WebhookDeliveryLogEntry {
   readonly updatedAtIso: string;
 }
 
+export interface PartnerCustomerDTO {
+  readonly customerId: string;
+  readonly brand: PartnerBrandKey;
+  readonly fullName: string;
+  readonly phone: string;
+  readonly deliveryAddress: string;
+  readonly createdAtIso: string;
+}
+
+export interface PartnerAuthResponse {
+  readonly customer: PartnerCustomerDTO;
+  readonly sessionToken: string;
+  readonly expiresAtIso: string;
+}
+
 export interface PartnerOrderRecord {
   readonly orderRef: string;
   readonly brand: PartnerBrandKey;
@@ -165,6 +180,10 @@ export interface PartnerOrderRecord {
   readonly branchId: string;
   readonly branchNameAr: string;
   readonly externalStoreId: string;
+  readonly customerId?: string | null;
+  readonly customerName?: string | null;
+  readonly customerPhone?: string | null;
+  readonly deliveryAddress?: string | null;
   readonly clientRequestId: string;
   readonly revisionSeq: number;
   readonly status: CanonicalOrderStatus;

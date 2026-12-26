@@ -1,6 +1,11 @@
 import { Minus, Plus, Send, ShoppingBag, Trash2, X } from "lucide-react";
 import type { PartnerBrandKey } from "../../shared/brands";
-import type { CartSelection, PartnerCatalogItem, PartnerPromotion } from "../../shared/models";
+import type {
+  CartSelection,
+  PartnerCatalogItem,
+  PartnerCustomerDTO,
+  PartnerPromotion,
+} from "../../shared/models";
 import { compute_cart_totals, format_yer_display } from "../../shared/pricing";
 
 interface CartDrawerProps {
@@ -10,6 +15,9 @@ interface CartDrawerProps {
   readonly branchNameAr: string;
   readonly branchId: string;
   readonly deliveryFeeMinor: number;
+  readonly customer?: PartnerCustomerDTO | null;
+  readonly deliveryAddress: string;
+  readonly onChangeDeliveryAddress: (val: string) => void;
   readonly selections: readonly CartSelection[];
   readonly catalog: readonly PartnerCatalogItem[];
   readonly promotions: readonly PartnerPromotion[];
@@ -29,6 +37,9 @@ export function CartDrawer({
   branchNameAr,
   branchId,
   deliveryFeeMinor,
+  customer,
+  deliveryAddress,
+  onChangeDeliveryAddress,
   selections,
   catalog,
   promotions,
@@ -169,6 +180,25 @@ export function CartDrawer({
           className="space-y-3 border-t p-5"
           style={{ borderColor: "var(--p-border)", backgroundColor: "var(--p-surface-subtle)" }}
         >
+          <div className="space-y-1.5 text-xs">
+            {customer && (
+              <p className="font-semibold">
+                العميل: <strong>{customer.fullName}</strong> ({customer.phone})
+              </p>
+            )}
+            <label className="block space-y-1">
+              <span className="font-semibold">عنوان التوصيل</span>
+              <input
+                type="text"
+                value={deliveryAddress}
+                onChange={(e) => onChangeDeliveryAddress(e.target.value)}
+                placeholder="أدخل عنوان التوصيل (اختياري للتجربة)"
+                className="w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs outline-none"
+                style={{ borderColor: "var(--p-border)" }}
+              />
+            </label>
+          </div>
+
           {brandKey === "partner_b" && (
             <label className="flex cursor-pointer items-center gap-2 text-xs">
               <input

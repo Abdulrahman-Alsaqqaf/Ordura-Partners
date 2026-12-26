@@ -2,11 +2,14 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeftRight,
+  LogOut,
   ShoppingBag,
   Store,
   Truck,
+  User,
 } from "lucide-react";
 import type { PartnerBrandConfig, PartnerBrandKey } from "../../shared/brands";
+import type { PartnerCustomerDTO } from "../../shared/models";
 import { format_yer_display } from "../../shared/pricing";
 import type { PartnerClientMode } from "../api/partner_api_client";
 import { OrduraBrandBadge } from "./ordura_brand_badge";
@@ -18,6 +21,10 @@ interface PartnerHeaderProps {
   readonly brand: PartnerBrandConfig;
   readonly clientMode: PartnerClientMode;
   readonly bffMode?: "live" | "demo";
+  readonly storage?: "postgresql" | "memory";
+  readonly customer?: PartnerCustomerDTO | null;
+  readonly onOpenAuth?: () => void;
+  readonly onLogout?: () => void;
   readonly activeTab: PartnerTabKey;
   readonly onSelectTab: (tab: PartnerTabKey) => void;
   readonly allowBrandSwitch: boolean;
@@ -32,6 +39,10 @@ export function PartnerHeader({
   brand,
   clientMode,
   bffMode,
+  storage,
+  customer,
+  onOpenAuth,
+  onLogout,
   activeTab,
   onSelectTab,
   allowBrandSwitch,
@@ -67,8 +78,12 @@ export function PartnerHeader({
           <span className="rounded-full bg-white/75 px-2.5 py-0.5 text-[11px] font-semibold">
             {clientMode === "bff"
               ? bffMode === "live"
-                ? "متصل فعلياً بـ ORDURA عبر Partner BFF (توقيع خادمي)"
-                : "متصل بـ Partner BFF (وضع Demo — غير مربوط بـ Backend حي)"
+                ? storage === "postgresql"
+                  ? "متصل بـ ORDURA · PostgreSQL مستقل"
+                  : "متصل فعلياً بـ ORDURA عبر Partner BFF (توقيع خادمي)"
+                : storage === "postgresql"
+                  ? "Partner BFF · PostgreSQL مستقل (وضع Demo)"
+                  : "متصل بـ Partner BFF (وضع Demo — غير مربوط بـ Backend حي)"
               : "وضع المحاكاة المحلي في المتصفح (Demo)"}
           </span>
         </div>
@@ -105,6 +120,34 @@ export function PartnerHeader({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {customer ? (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white">
+                <User className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{customer.fullName}</span>
+                {onLogout && (
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    aria-label="تسجيل الخروج"
+                    className="mr-1 rounded p-0.5 hover:bg-white/20"
+                  >
+                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            ) : (
+              onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
+                >
+                  <User className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>حساب العميل</span>
+                </button>
+              )
+            )}
+
             {allowBrandSwitch && (
               <button
                 type="button"

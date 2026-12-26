@@ -5,25 +5,36 @@ import { is_partner_brand_key, PARTNER_BRANDS, type PartnerBrandKey } from "../s
 import type {
   CanonicalOrderStatus,
   CatalogSyncPayload,
+  PartnerCustomerDTO,
   PromotionSyncPayload,
 } from "../shared/models.ts";
+import { migrate_and_seed_partner_db } from "./db/migrate.ts";
+import { create_partner_pools_from_env, type PartnerPgPool } from "./db/pool_factory.ts";
 import {
   HttpOrduraDeliveryTransport,
   PartnerSimulatorStore,
-  type CreateOrderInput,
   type PartnerBffMode,
 } from "./partner_sim_store.ts";
+import { PgPartnerStore } from "./pg_partner_store.ts";
+import {
+  PartnerStoreError,
+  type CreateOrderInput,
+  type LoginCustomerInput,
+  type PartnerBffStore,
+  type RegisterCustomerInput,
+} from "./partner_store_types.ts";
 import { DevAuthV1WebhookSigner, type WebhookSigner } from "./ordura_signer.ts";
 
 /**
- * Native Node.js 24 Partner BFF Server (`bff/server.ts`).
+ * Native Node.js 24 Partner BFF Server (`bff/server.ts`, updated in S7).
  *
  * Security & Integration boundaries:
+ * - Independent PostgreSQL persistence (`PARTNER_A_DATABASE_URL` + `PARTNER_B_DATABASE_URL`)
+ *   with separate database & role per partner; ZERO access to ORDURA's database.
  * - Holds partner webhook signing secrets STRICTLY server-side (never exposed to browser).
- * - Communicates with ORDURA strictly via HTTP APIs (ZERO direct database access).
- * - In `PARTNER_BFF_MODE=live`, fails CLOSED when ORDURA URL, signing secrets, or sync token
- *   are missing or still `REPLACE_WITH_*` placeholders (never simulates fake 202/SETTLED).
- * - In `PARTNER_BFF_MODE=demo`, runs an explicit standalone simulation for local UI previews.
+ * - Communicates with ORDURA strictly via signed HTTP APIs.
+ * - Supports salted `scrypt` customer registration/login & brand-isolated session tokens.
+ * - In `PARTNER_BFF_MODE=live`, fails CLOSED on missing/placeholder URL, secrets, or sync token.
  */
 
 const MAX_JSON_BODY_BYTES = 262_144;
@@ -44,6 +55,15 @@ function is_placeholder(value: string | undefined): boolean {
   return value.trim().startsWith("REPLACE_WITH_");
 }
 
+function extract_bearer_token(req: IncomingMessage): string | null {
+  const auth = req.headers.authorization;
+  if (!auth || typeof auth !== "string") {
+    return null;
+  }
+  const m = /^Bearer\s+(.+)$/i.exec(auth.trim());
+  return m?.[1]?.trim() || null;
+}
+
 function build_cors_headers(
   req: IncomingMessage,
   allowedOrigins: Set<string>,
@@ -56,7 +76,7 @@ function build_cors_headers(
     "Access-Control-Allow-Origin": origin,
     Vary: "Origin",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-Partner-Sync-Token",
+    "Access-Control-Allow-Headers": "Content-Type, X-Partner-Sync-Token, Authorization",
   };
 }
 
@@ -84,7 +104,7 @@ async function read_json_body<T>(req: IncomingMessage): Promise<T> {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
     if (total > MAX_JSON_BODY_BYTES) {
-      throw new Error("PAYLOAD_TOO_LARGE");
+      throw new PartnerStoreError("PAYLOAD_TOO_LARGE", 413, "PAYLOAD_TOO_LARGE");
     }
     chunks.push(buf);
   }
@@ -92,7 +112,11 @@ async function read_json_body<T>(req: IncomingMessage): Promise<T> {
   if (!raw) {
     return {} as T;
   }
-  return JSON.parse(raw) as T;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    throw new PartnerStoreError("INVALID_JSON", 400, "INVALID_JSON");
+  }
 }
 
 function verify_sync_token(
@@ -101,7 +125,6 @@ function verify_sync_token(
   mode: PartnerBffMode,
 ): boolean {
   if (is_placeholder(expectedToken)) {
-    // Fail CLOSED in live mode; allow local demo previews without a configured sync token.
     return mode === "demo";
   }
   const provided = String(req.headers["x-partner-sync-token"] ?? "");
@@ -113,12 +136,31 @@ function verify_sync_token(
   return timingSafeEqual(a, b);
 }
 
+async function resolve_optional_customer(
+  store: PartnerBffStore,
+  brand: PartnerBrandKey,
+  req: IncomingMessage,
+): Promise<PartnerCustomerDTO | null> {
+  const token = extract_bearer_token(req);
+  if (!token) {
+    return null;
+  }
+  if (!store.get_customer_by_token) {
+    throw new PartnerStoreError("CUSTOMER_AUTH_UNAVAILABLE", 501, "CUSTOMER_AUTH_UNAVAILABLE");
+  }
+  const customer = await store.get_customer_by_token(brand, token);
+  if (!customer) {
+    throw new PartnerStoreError("UNAUTHORIZED_SESSION", 401, "جلسة العميل غير صالحة أو منتهية.");
+  }
+  return customer;
+}
+
 export function create_partner_sim_server(options?: {
-  readonly store?: PartnerSimulatorStore;
+  readonly store?: PartnerBffStore;
   readonly syncSharedToken?: string;
   readonly allowedOrigins?: readonly string[];
 }) {
-  const store = options?.store ?? build_default_store_from_env();
+  const store: PartnerBffStore = options?.store ?? build_default_store_from_env().store;
   const syncSharedToken = options?.syncSharedToken ?? process.env.PARTNER_SYNC_SHARED_TOKEN;
   const allowedOrigins = options?.allowedOrigins
     ? new Set(options.allowedOrigins.map((o) => o.replace(/\/+$/, "")))
@@ -140,16 +182,31 @@ export function create_partner_sim_server(options?: {
       const pathname = url.pathname;
 
       if (method === "GET" && pathname === "/api/sim/health") {
-        const statusSummary = store.get_status_summary();
+        const summary = store.get_status_summary();
+        let dbStatus: Record<PartnerBrandKey, string> = {
+          partner_a: summary.databases.partner_a,
+          partner_b: summary.databases.partner_b,
+        };
+        let healthy = true;
+        if (store.health_check) {
+          const check = await store.health_check();
+          healthy = check.partner_a && check.partner_b;
+          dbStatus = {
+            partner_a: check.partner_a ? "postgresql_up" : "postgresql_down",
+            partner_b: check.partner_b ? "postgresql_up" : "postgresql_down",
+          };
+        }
         send_json(
           req,
           res,
-          200,
+          healthy ? 200 : 503,
           {
-            status: "healthy",
+            status: healthy ? "healthy" : "degraded",
             service: "ordura-partner-bff",
-            mode: statusSummary.mode,
-            orduraConfigured: statusSummary.orduraConfigured,
+            mode: summary.mode,
+            storage: summary.storage,
+            databases: dbStatus,
+            orduraConfigured: summary.orduraConfigured,
             brands: ["partner_a", "partner_b"],
           },
           allowedOrigins,
@@ -167,12 +224,17 @@ export function create_partner_sim_server(options?: {
       const subPath = brandMatch[2] ?? "/";
 
       if (method === "GET" && subPath === "/bootstrap") {
-        const restaurants = store.get_restaurants(brand);
+        const summary = store.get_status_summary();
+        const [restaurants, orders, syncAuditLog] = await Promise.all([
+          store.get_restaurants(brand),
+          store.list_orders(brand),
+          store.get_sync_audit_log(brand),
+        ]);
         const catalogs: Record<string, unknown> = {};
         const promotions: Record<string, unknown> = {};
         for (const r of restaurants) {
-          catalogs[r.tenantId] = store.get_catalog(brand, r.tenantId);
-          promotions[r.tenantId] = store.get_promotions(brand, r.tenantId);
+          catalogs[r.tenantId] = await store.get_catalog(brand, r.tenantId);
+          promotions[r.tenantId] = await store.get_promotions(brand, r.tenantId);
         }
         send_json(
           req,
@@ -180,44 +242,143 @@ export function create_partner_sim_server(options?: {
           200,
           {
             brand: PARTNER_BRANDS[brand],
-            mode: store.mode,
-            orduraConfigured: store.get_status_summary().orduraConfigured[brand],
+            mode: summary.mode,
+            storage: summary.storage,
+            orduraConfigured: summary.orduraConfigured[brand],
             restaurants,
             catalogs,
             promotions,
-            orders: store.list_orders(brand),
-            syncAuditLog: store.get_sync_audit_log(brand),
+            orders,
+            syncAuditLog,
           },
           allowedOrigins,
         );
         return;
       }
 
+      if (method === "GET" && subPath === "/catalog") {
+        const tenantId = (url.searchParams.get("tenant_id") ?? "").trim();
+        if (!tenantId) {
+          send_json(req, res, 422, { error: "TENANT_ID_REQUIRED" }, allowedOrigins);
+          return;
+        }
+        const [items, promotions] = await Promise.all([
+          store.get_catalog(brand, tenantId),
+          store.get_promotions(brand, tenantId),
+        ]);
+        send_json(req, res, 200, { brand, tenantId, items, promotions }, allowedOrigins);
+        return;
+      }
+
+      // --- Customer Registration, Login & Brand-Isolated Sessions ---
+      if (method === "POST" && subPath === "/customers/register") {
+        if (!store.register_customer) {
+          send_json(req, res, 501, { error: "CUSTOMER_AUTH_REQUIRES_PG" }, allowedOrigins);
+          return;
+        }
+        const body = await read_json_body<RegisterCustomerInput>(req);
+        const auth = await store.register_customer(brand, body);
+        send_json(req, res, 201, auth, allowedOrigins);
+        return;
+      }
+
+      if (method === "POST" && subPath === "/customers/login") {
+        if (!store.login_customer) {
+          send_json(req, res, 501, { error: "CUSTOMER_AUTH_REQUIRES_PG" }, allowedOrigins);
+          return;
+        }
+        const body = await read_json_body<LoginCustomerInput>(req);
+        const auth = await store.login_customer(brand, body);
+        send_json(req, res, 200, auth, allowedOrigins);
+        return;
+      }
+
+      if (method === "POST" && subPath === "/customers/logout") {
+        const token = extract_bearer_token(req);
+        if (token && store.logout_customer) {
+          await store.logout_customer(brand, token);
+        }
+        send_json(req, res, 200, { ok: true }, allowedOrigins);
+        return;
+      }
+
+      if (method === "GET" && subPath === "/customers/me") {
+        const customer = await resolve_optional_customer(store, brand, req);
+        if (!customer) {
+          send_json(req, res, 401, { error: "UNAUTHORIZED_SESSION" }, allowedOrigins);
+          return;
+        }
+        send_json(req, res, 200, { customer }, allowedOrigins);
+        return;
+      }
+
+      if (method === "GET" && subPath === "/customers/me/orders") {
+        const customer = await resolve_optional_customer(store, brand, req);
+        if (!customer) {
+          send_json(req, res, 401, { error: "UNAUTHORIZED_SESSION" }, allowedOrigins);
+          return;
+        }
+        const orders = await store.list_orders(brand, { customerId: customer.customerId });
+        send_json(req, res, 200, { orders }, allowedOrigins);
+        return;
+      }
+
+      // --- Orders ---
       if (method === "POST" && subPath === "/orders") {
+        const customer = await resolve_optional_customer(store, brand, req);
         const body = await read_json_body<CreateOrderInput>(req);
-        const result = await store.create_order(brand, body);
+        const result = await store.create_order(brand, {
+          ...body,
+          customerId: customer?.customerId ?? null,
+          customerName: customer?.fullName ?? body.customerName ?? null,
+          customerPhone: customer?.phone ?? body.customerPhone ?? null,
+          deliveryAddress: body.deliveryAddress?.trim() || customer?.deliveryAddress || null,
+        });
         send_json(req, res, result.isDuplicateClientRequest ? 200 : 201, result, allowedOrigins);
+        return;
+      }
+
+      const singleOrderMatch = /^\/orders\/([^/]+)$/.exec(subPath);
+      if (method === "GET" && singleOrderMatch && singleOrderMatch[1]) {
+        const customer = await resolve_optional_customer(store, brand, req);
+        const order = await store.get_order(brand, decodeURIComponent(singleOrderMatch[1]));
+        if (!order) {
+          send_json(req, res, 404, { error: "ORDER_NOT_FOUND" }, allowedOrigins);
+          return;
+        }
+        if (customer && order.customerId !== customer.customerId) {
+          send_json(req, res, 403, { error: "FORBIDDEN_ORDER_OWNER" }, allowedOrigins);
+          return;
+        }
+        send_json(req, res, 200, { order }, allowedOrigins);
         return;
       }
 
       const statusMatch = /^\/orders\/([^/]+)\/status$/.exec(subPath);
       if (method === "POST" && statusMatch && statusMatch[1]) {
+        const customer = await resolve_optional_customer(store, brand, req);
         const body = await read_json_body<{
           status: CanonicalOrderStatus;
           cancelReason?: string;
           omitPartnerBNoticeId?: boolean;
         }>(req);
-        const updated = await store.update_order_status(brand, statusMatch[1], body.status, {
-          cancelReason: body.cancelReason,
-          omitPartnerBNoticeId: body.omitPartnerBNoticeId,
-        });
+        const updated = await store.update_order_status(
+          brand,
+          decodeURIComponent(statusMatch[1]),
+          body.status,
+          {
+            cancelReason: body.cancelReason,
+            omitPartnerBNoticeId: body.omitPartnerBNoticeId,
+            actorCustomerId: customer?.customerId,
+          },
+        );
         send_json(req, res, 200, { order: updated }, allowedOrigins);
         return;
       }
 
       const refreshMatch = /^\/orders\/([^/]+)\/receipts\/refresh$/.exec(subPath);
       if (method === "POST" && refreshMatch && refreshMatch[1]) {
-        const updated = await store.refresh_order_receipts(brand, refreshMatch[1]);
+        const updated = await store.refresh_order_receipts(brand, decodeURIComponent(refreshMatch[1]));
         send_json(req, res, 200, { order: updated }, allowedOrigins);
         return;
       }
@@ -227,7 +388,7 @@ export function create_partner_sim_server(options?: {
         const body = await read_json_body<{ deliveryId: string }>(req);
         const updated = await store.replay_or_retry_delivery(
           brand,
-          replayMatch[1],
+          decodeURIComponent(replayMatch[1]),
           body.deliveryId,
           replayMatch[2] === "duplicate",
         );
@@ -235,7 +396,7 @@ export function create_partner_sim_server(options?: {
         return;
       }
 
-      // Inbound ORDURA Partner Sync Receiver endpoints
+      // --- Inbound ORDURA Partner Sync Receiver endpoints ---
       if (subPath.startsWith("/sync/")) {
         if (!verify_sync_token(req, syncSharedToken, store.mode)) {
           send_json(req, res, 401, { error: "UNAUTHORIZED_SYNC_TOKEN" }, allowedOrigins);
@@ -244,21 +405,22 @@ export function create_partner_sim_server(options?: {
 
         if (method === "POST" && subPath === "/sync/catalog") {
           const body = await read_json_body<CatalogSyncPayload>(req);
-          const result = store.apply_catalog_sync(brand, body);
+          const result = await store.apply_catalog_sync(brand, body);
           send_json(req, res, 200, result, allowedOrigins);
           return;
         }
 
         if (method === "POST" && subPath === "/sync/promotions") {
           const body = await read_json_body<PromotionSyncPayload>(req);
-          const result = store.apply_promotion_sync(brand, body);
+          const result = await store.apply_promotion_sync(brand, body);
           send_json(req, res, 200, result, allowedOrigins);
           return;
         }
 
         if (method === "GET" && subPath === "/sync/reconcile") {
           const tenantId = url.searchParams.get("tenant_id") ?? "";
-          send_json(req, res, 200, store.get_reconcile_digest(brand, tenantId), allowedOrigins);
+          const digest = await store.get_reconcile_digest(brand, tenantId);
+          send_json(req, res, 200, digest, allowedOrigins);
           return;
         }
 
@@ -270,8 +432,9 @@ export function create_partner_sim_server(options?: {
             {
               brand,
               mode: store.mode,
+              storage: store.storage,
               capabilities: PARTNER_BRANDS[brand].capabilities,
-              syncAuditLog: store.get_sync_audit_log(brand),
+              syncAuditLog: await store.get_sync_audit_log(brand),
             },
             allowedOrigins,
           );
@@ -281,9 +444,12 @@ export function create_partner_sim_server(options?: {
 
       send_json(req, res, 404, { error: "ROUTE_NOT_FOUND" }, allowedOrigins);
     } catch (err) {
+      if (err instanceof PartnerStoreError) {
+        send_json(req, res, err.statusCode, { error: err.code, detail: err.message }, allowedOrigins);
+        return;
+      }
       const msg = err instanceof Error ? err.message : "INTERNAL_ERROR";
-      const status = msg === "PAYLOAD_TOO_LARGE" ? 413 : 400;
-      send_json(req, res, status, { error: msg }, allowedOrigins);
+      send_json(req, res, 400, { error: msg }, allowedOrigins);
     }
   });
 }
@@ -299,12 +465,10 @@ function resolve_bff_mode_from_env(): PartnerBffMode {
   if (rawMode !== "") {
     throw new Error(`Invalid PARTNER_BFF_MODE "${rawMode}". Expected "live" or "demo".`);
   }
-  // When PARTNER_BFF_MODE is omitted: live if ORDURA_API_BASE_URL is explicitly configured, else demo.
   return process.env.ORDURA_API_BASE_URL?.trim() ? "live" : "demo";
 }
 
-function build_default_store_from_env(): PartnerSimulatorStore {
-  const mode = resolve_bff_mode_from_env();
+function build_transport_from_env(mode: PartnerBffMode) {
   const baseUrl = (process.env.ORDURA_API_BASE_URL ?? "").trim();
   const signers: Partial<Record<PartnerBrandKey, WebhookSigner>> = {};
 
@@ -333,24 +497,65 @@ function build_default_store_from_env(): PartnerSimulatorStore {
       ? new HttpOrduraDeliveryTransport({ baseUrl, signers, mode })
       : null;
 
-  return new PartnerSimulatorStore({
+  return {
     transport,
-    mode,
     configuredSigners: {
       partner_a: Boolean(signers.partner_a),
       partner_b: Boolean(signers.partner_b),
     },
-    storeIdOverrides: {
-      partner_a: {
-        alphaMain: process.env.PARTNER_A_STORE_ALPHA_MAIN,
-        alphaNorth: process.env.PARTNER_A_STORE_ALPHA_NORTH,
-        betaCentral: process.env.PARTNER_A_STORE_BETA_CENTRAL,
-      },
-      partner_b: {
-        alphaMain: process.env.PARTNER_B_STORE_ALPHA_MAIN,
-      },
+  };
+}
+
+function build_store_id_overrides() {
+  return {
+    partner_a: {
+      alphaMain: process.env.PARTNER_A_STORE_ALPHA_MAIN,
+      alphaNorth: process.env.PARTNER_A_STORE_ALPHA_NORTH,
+      betaCentral: process.env.PARTNER_A_STORE_BETA_CENTRAL,
     },
-  });
+    partner_b: {
+      alphaMain: process.env.PARTNER_B_STORE_ALPHA_MAIN,
+    },
+  };
+}
+
+function build_default_store_from_env(): {
+  readonly store: PartnerBffStore;
+  readonly pools: Partial<Record<PartnerBrandKey, PartnerPgPool>>;
+} {
+  const mode = resolve_bff_mode_from_env();
+  const { transport, configuredSigners } = build_transport_from_env(mode);
+  const pools = create_partner_pools_from_env();
+  const hasAnyDb = Boolean(pools.partner_a || pools.partner_b);
+
+  if (hasAnyDb) {
+    if (!pools.partner_a || !pools.partner_b) {
+      throw new Error("Both PARTNER_A_DATABASE_URL and PARTNER_B_DATABASE_URL must be configured.");
+    }
+    return {
+      store: new PgPartnerStore({
+        pools: { partner_a: pools.partner_a, partner_b: pools.partner_b },
+        transport,
+        mode,
+        configuredSigners,
+      }),
+      pools,
+    };
+  }
+
+  if (process.env.PARTNER_REQUIRE_PERSISTENT_DB?.trim().toLowerCase() === "true") {
+    throw new Error("PARTNER_REQUIRE_PERSISTENT_DB=true requires PARTNER_A_DATABASE_URL and PARTNER_B_DATABASE_URL.");
+  }
+
+  return {
+    store: new PartnerSimulatorStore({
+      transport,
+      mode,
+      configuredSigners,
+      storeIdOverrides: build_store_id_overrides(),
+    }),
+    pools,
+  };
 }
 
 // Start standalone HTTP server only when executed directly via Node.js 24 (`node ./bff/server.ts`)
@@ -360,12 +565,38 @@ const isDirectEntry =
 if (isDirectEntry) {
   const host = process.env.PARTNER_BFF_HOST?.trim() || "127.0.0.1";
   const port = Number.parseInt(process.env.PARTNER_BFF_PORT ?? "8100", 10);
-  const store = build_default_store_from_env();
-  const server = create_partner_sim_server({ store });
-  const summary = store.get_status_summary();
-  server.listen(port, host, () => {
-    console.log(
-      `[Ordura-Partners BFF] Listening on http://${host}:${port} | mode=${summary.mode} | partner_a_signer=${summary.orduraConfigured.partner_a} | partner_b_signer=${summary.orduraConfigured.partner_b}`,
-    );
+  const start = async () => {
+    const { store, pools } = build_default_store_from_env();
+    const autoMigrate = process.env.PARTNER_AUTO_MIGRATE?.trim().toLowerCase() === "true";
+    if (autoMigrate && pools.partner_a && pools.partner_b) {
+      const overrides = build_store_id_overrides();
+      await Promise.all([
+        migrate_and_seed_partner_db(pools.partner_a, "partner_a", {
+          storeIdOverrides: overrides.partner_a,
+        }),
+        migrate_and_seed_partner_db(pools.partner_b, "partner_b", {
+          storeIdOverrides: overrides.partner_b,
+        }),
+      ]);
+    }
+
+    const server = create_partner_sim_server({ store });
+    const summary = store.get_status_summary();
+    server.listen(port, host, () => {
+      console.log(
+        `[Ordura-Partners BFF] Listening on http://${host}:${port} | mode=${summary.mode} | storage=${summary.storage} | partner_a_signer=${summary.orduraConfigured.partner_a} | partner_b_signer=${summary.orduraConfigured.partner_b}`,
+      );
+    });
+    const shutdown = () => {
+      server.close(() => {
+        void store.close?.().finally(() => process.exit(0));
+      });
+    };
+    process.on("SIGTERM", shutdown);
+    process.on("SIGINT", shutdown);
+  };
+  void start().catch((err) => {
+    console.error("[Ordura-Partners BFF] Startup failed:", err instanceof Error ? err.message : err);
+    process.exit(1);
   });
 }

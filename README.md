@@ -17,10 +17,18 @@ Ordura-Partners/
 │   └── partner_configs.test.ts  # اختبارات فصل الهوية وروابط API لكل شريك
 ├── shared/                      # brands.ts · models.ts · pricing.ts · seed_catalog.ts
 ├── bff/                         # خادم Node.js 24 أصلي (بدون loaders خارجية)
+│   ├── db/
+│   │   ├── schema.sql           # مخطط PostgreSQL مستقل لكل شريك (14 جدولاً + تسلسل الطلبات)
+│   │   ├── pool_factory.ts      # تجمّع اتصالات مستقل لكل شريك (Partner A / Partner B)
+│   │   └── migrate.ts           # ترحيل وبذرة غير متلفة (ON CONFLICT DO NOTHING)
+│   ├── auth_crypto.ts           # تشفير scrypt لكلمات المرور وتجزئة SHA-256 للجلسات
+│   ├── partner_store_types.ts   # واجهة PartnerBffStore وأخطاء HTTP المنظمة
+│   ├── pg_partner_store.ts      # مخزن PostgreSQL الدائم (عزل فيزيائي + Idempotency + Outbox)
 │   ├── ordura_payload_builders.ts
 │   ├── ordura_signer.ts         # توقيع ORDURA-DEV-AUTH-v1 خادمياً فقط
-│   ├── partner_sim_store.ts     # Fail-closed live mode + demo mode + Receipt polling
-│   ├── server.ts                # /api/sim/* + CORS allowlist + fail-closed /sync/*
+│   ├── partner_sim_store.ts     # وضع الذاكرة الاختياري للعرض السريع والاختبارات
+│   ├── server.ts                # /api/sim/* + حسابات العملاء + CORS allowlist + fail-closed /sync/*
+│   ├── pg_partner.test.ts       # اختبارات PostgreSQL الحقيقية والعزل وإعادة التشغيل
 │   ├── partner_sim.test.ts
 │   └── partner_integration.test.ts # اختبارات التكامل الكامل (نجاح/فشل/تكرار/عزل/Node 24)
 ├── web/                         # React + TypeScript + Vite RTL المشتركة
@@ -50,8 +58,16 @@ Ordura-Partners/
 ### النواقص الموثّقة في عقد ORDURA `v2.3.0` (لا توجد Endpoints لها حالياً)
 1. **قراءة الكتالوج والأسعار والتوفر للشركاء:** مسارات `/api/v1/catalog/*` تتطلب `Bearer JWT` لمستخدم مطعم ولا تتضمن `base_price` أو `description` أو `is_available` أو `promotions`.
 2. **قراءة حالة الطلب القانونية للشركاء:** مسارات `/api/v1/orders/*` تتطلب `Bearer JWT` لمستخدم مطعم؛ المتاح للشريك هو إيصال الاستيعاب `derived_state` فقط عبر `/api/v1/ingest/events/{raw_event_id}`.
-3. **المزامنة الصادرة (`ORDURA → Partner`):** غير مبنية في Backend `v2.3.0` (تنتظر قرار `ADR-007` و`Migration 007` و`v2.4.0`).
+3. **المزامنة الصادرة (`ORDURA → Partner`):** منفَّذة محلياً على فرع التطوير في ORDURA (`S6`, `ADR-007`, `Migration 012`) ومتصلة مباشرةً بمسارات `/api/sim/:brand/sync/{catalog|promotions|reconcile}` المحمية بـ `X-Partner-Sync-Token` مع حفظ دائم ومنع التكرار ورفض النسخ الأقدم (`STALE_VERSION_IGNORED`).
 4. **بروتوكول التوقيع الإنتاجي (`OD-07`):** المتاح حالياً `ORDURA-DEV-AUTH-v1` (بيئتا `development` و`testing` فقط)؛ الإنتاج يفشل مغلقاً لحين اعتماد `OD-07`.
+
+### قاعدة بيانات PostgreSQL مستقلة لكل شريك (`S7`)
+- **`partner_a_db`** عبر `PARTNER_A_DATABASE_URL` بدور غير متميز (`partner_a_app` دون صلاحية `CONNECT` على `partner_b_db`).
+- **`partner_b_db`** عبر `PARTNER_B_DATABASE_URL` بدور غير متميز (`partner_b_app` دون صلاحية `CONNECT` على `partner_a_db`).
+- صفر وصول أو اتصال بقاعدة بيانات ORDURA (`ordura_dev` أو `ordura_test`).
+- تحفظ بشكل دائم: المطاعم والفروع، الأصناف والأسعار، العروض، العملاء (بـ `scrypt`) والجلسات (بـ `SHA-256`)، الطلبات وسجل الحالات، `partner_webhook_outbox`، سجل الإيصالات، مفاتيح `Idempotency`، ونسخ `sync_version`.
+- مسارات العملاء الجديدة: `POST /customers/register`، `POST /customers/login`، `POST /customers/logout`، `GET /customers/me`، `GET /customers/me/orders` (جلسات معزولة كلياً لكل علامة، و`403` عند محاولة عميل الوصول لطلب عميل آخر).
+- استعلام الكتالوج لأي `tenant_id`: `GET /api/sim/:brand/catalog?tenant_id=<uuid>`.
 
 ---
 
@@ -88,6 +104,9 @@ npm ci
 
 # إعداد البيئة المحلية
 Copy-Item .env.example .env.local
+
+# تهيئة/ترحيل قاعدتَي PostgreSQL المستقلتين للشريكين (اختياري عند ضبط PARTNER_*_DATABASE_URL)
+npm run db:migrate
 
 # تشغيل الـ BFF مباشرةً على Node.js 24 (بدون loaders إضافية)
 npm run dev:bff               # http://127.0.0.1:8100

@@ -98,6 +98,13 @@ export function OrderTracker({
                   {order.restaurantNameAr} · {order.branchNameAr} ·{" "}
                   <span className="font-mono">{order.externalStoreId}</span>
                 </p>
+                {(order.customerName || order.deliveryAddress) && (
+                  <p className="mt-0.5 text-[11px]" style={{ color: "var(--p-text-secondary)" }}>
+                    {order.customerName ? `العميل: ${order.customerName}` : ""}
+                    {order.customerPhone ? ` (${order.customerPhone})` : ""}
+                    {order.deliveryAddress ? ` · العنوان: ${order.deliveryAddress}` : ""}
+                  </p>
+                )}
               </div>
 
               <div className="text-left">

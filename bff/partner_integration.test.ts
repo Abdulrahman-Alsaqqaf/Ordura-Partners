@@ -405,6 +405,8 @@ describe("Ordura-Partners BFF <-> ORDURA API Contract Integration Tests", () => 
         PARTNER_BFF_MODE: "demo",
         PARTNER_BFF_HOST: "127.0.0.1",
         PARTNER_BFF_PORT: String(testPort),
+        PARTNER_A_DATABASE_URL: "",
+        PARTNER_B_DATABASE_URL: "",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

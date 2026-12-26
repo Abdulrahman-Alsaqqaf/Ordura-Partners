@@ -28,6 +28,8 @@ import {
 } from "./ordura_payload_builders.ts";
 import type { WebhookSigner } from "./ordura_signer.ts";
 
+import type { PartnerBffStore, PartnerStatusSummary } from "./partner_store_types.ts";
+
 export type PartnerBffMode = "live" | "demo";
 
 export interface ReceiptFetchResult {
@@ -272,8 +274,9 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
  *   delivers webhooks with stable `X-Ordura-Delivery-Id` (`IDM-5`), and supports safe retries &
  *   duplicate delivery testing.
  */
-export class PartnerSimulatorStore {
+export class PartnerSimulatorStore implements PartnerBffStore {
   readonly mode: PartnerBffMode;
+  readonly storage = "memory" as const;
   private readonly states: Record<PartnerBrandKey, PartnerState>;
   private readonly transport: OutboundDeliveryTransport | null;
   private readonly nowFn: () => Date;
@@ -313,10 +316,12 @@ export class PartnerSimulatorStore {
     };
   }
 
-  get_status_summary() {
+  get_status_summary(): PartnerStatusSummary {
     return {
       mode: this.mode,
+      storage: "memory",
       orduraConfigured: this.configuredSigners,
+      databases: { partner_a: "memory", partner_b: "memory" },
     };
   }
 
@@ -350,10 +355,15 @@ export class PartnerSimulatorStore {
     return this.states[brand].promotionsByTenant[tenantId] ?? [];
   }
 
-  list_orders(brand: PartnerBrandKey): readonly PartnerOrderRecord[] {
-    return [...this.states[brand].ordersByRef.values()].sort((a, b) =>
-      b.placedAtIso.localeCompare(a.placedAtIso),
-    );
+  list_orders(
+    brand: PartnerBrandKey,
+    options?: { readonly customerId?: string },
+  ): readonly PartnerOrderRecord[] {
+    const all = [...this.states[brand].ordersByRef.values()];
+    const filtered = options?.customerId
+      ? all.filter((o) => o.customerId === options.customerId)
+      : all;
+    return filtered.sort((a, b) => b.placedAtIso.localeCompare(a.placedAtIso));
   }
 
   get_order(brand: PartnerBrandKey, orderRef: string): PartnerOrderRecord | null {

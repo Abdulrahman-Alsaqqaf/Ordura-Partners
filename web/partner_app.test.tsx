@@ -82,4 +82,36 @@ describe("Partner Apps Shared Codebase UI — Brand Separation, Ordering & WS-3 
     expect(await screen.findByTestId("effective-price-SKU-BRG-001")).toHaveTextContent("5,500 ر.ي");
     expect(screen.queryByTestId("original-price-SKU-BRG-001")).not.toBeInTheDocument();
   });
+
+  it("supports customer registration, links orders to customer account, and isolates session on brand switch", async () => {
+    const user = userEvent.setup();
+    const client = new LocalBrowserPartnerApiClient();
+
+    render(<PartnerApp client={client} initialBrand="partner_a" allowBrandSwitch />);
+    await screen.findByRole("heading", { name: "وصّلي التجريبي" });
+
+    // Register a new customer on Partner A
+    await user.click(screen.getByRole("button", { name: /حساب العميل/ }));
+    await user.type(screen.getByLabelText("الاسم الكامل"), "سالم المأربي");
+    await user.type(screen.getByLabelText("رقم الجوال"), "771234567");
+    await user.type(screen.getByLabelText("عنوان التوصيل"), "صنعاء — شارع تعز");
+    await user.type(screen.getByLabelText("كلمة المرور"), "Passw0rd!2026");
+    await user.click(screen.getByRole("button", { name: /إنشاء الحساب والمتابعة/ }));
+
+    expect(await screen.findByText("سالم المأربي")).toBeInTheDocument();
+
+    // Place order as signed-in customer
+    const burmahCard = await screen.findByTestId("menu-item-SKU-BRG-001");
+    await user.click(within(burmahCard).getByRole("button", { name: /إضافة للسلة/ }));
+    await user.click(screen.getByRole("button", { name: "فتح سلة المشتريات" }));
+    await user.click(screen.getByRole("button", { name: /تأكيد وإرسال الطلب/ }));
+
+    const orderCard = await screen.findByTestId("order-card-WSL-2026-1001");
+    expect(within(orderCard).getByText(/العميل: سالم المأربي/)).toBeInTheDocument();
+
+    // Switching to Partner B isolates session (not logged into Partner B)
+    await user.click(screen.getByRole("button", { name: /سفرة عدن التجريبي/ }));
+    expect(await screen.findByRole("heading", { name: "سفرة عدن التجريبي" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /حساب العميل/ })).toBeInTheDocument();
+  });
 });

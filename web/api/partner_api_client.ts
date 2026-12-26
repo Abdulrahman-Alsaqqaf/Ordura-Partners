@@ -11,7 +11,9 @@ import {
   type CartSelection,
   type CatalogSyncPayload,
   type InboundSyncAuditEntry,
+  type PartnerAuthResponse,
   type PartnerCatalogItem,
+  type PartnerCustomerDTO,
   type PartnerOrderRecord,
   type PartnerPromotion,
   type PartnerRestaurant,
@@ -44,11 +46,15 @@ export interface ClientCreateOrderInput {
   readonly clientRequestId: string;
   readonly selections: readonly CartSelection[];
   readonly omitPartnerBNoticeId?: boolean;
+  readonly customerName?: string;
+  readonly customerPhone?: string;
+  readonly deliveryAddress?: string;
 }
 
 export interface PartnerBootstrapPayload {
   readonly brand: PartnerBrandConfig;
   readonly mode?: "live" | "demo";
+  readonly storage?: "postgresql" | "memory";
   readonly orduraConfigured?: boolean;
   readonly restaurants: readonly PartnerRestaurant[];
   readonly catalogs: Readonly<Record<string, readonly PartnerCatalogItem[]>>;
@@ -63,7 +69,26 @@ export interface PartnerApiClient {
   create_order(
     brand: PartnerBrandKey,
     input: ClientCreateOrderInput,
+    sessionToken?: string | null,
   ): Promise<{ readonly order: PartnerOrderRecord; readonly isDuplicateClientRequest: boolean }>;
+  register_customer?(
+    brand: PartnerBrandKey,
+    input: {
+      readonly fullName: string;
+      readonly phone: string;
+      readonly password: string;
+      readonly deliveryAddress?: string;
+    },
+  ): Promise<PartnerAuthResponse>;
+  login_customer?(
+    brand: PartnerBrandKey,
+    input: { readonly phone: string; readonly password: string },
+  ): Promise<PartnerAuthResponse>;
+  logout_customer?(brand: PartnerBrandKey, sessionToken: string): Promise<void>;
+  get_current_customer?(
+    brand: PartnerBrandKey,
+    sessionToken: string,
+  ): Promise<PartnerCustomerDTO | null>;
   update_order_status(
     brand: PartnerBrandKey,
     orderRef: string,
@@ -93,12 +118,19 @@ function map_status_browser(brand: PartnerBrandKey, status: CanonicalOrderStatus
     : PARTNER_B_STATUS_BY_CANONICAL[status];
 }
 
+interface LocalCustomerRecord {
+  readonly customer: PartnerCustomerDTO;
+  readonly password: string;
+}
+
 interface LocalBrandState {
   readonly restaurants: PartnerRestaurant[];
   readonly catalogByTenant: Record<string, PartnerCatalogItem[]>;
   readonly promotionsByTenant: Record<string, PartnerPromotion[]>;
   readonly ordersByRef: Map<string, PartnerOrderRecord>;
   readonly orderRefByClientRequestId: Map<string, string>;
+  readonly customersByPhone: Map<string, LocalCustomerRecord>;
+  readonly sessionsByToken: Map<string, PartnerCustomerDTO>;
   readonly appliedSyncKeys: Set<string>;
   readonly entitySyncVersions: Map<string, number>;
   readonly syncAuditLog: InboundSyncAuditEntry[];
@@ -125,6 +157,8 @@ export class LocalBrowserPartnerApiClient implements PartnerApiClient {
       promotionsByTenant: create_seed_promotions(),
       ordersByRef: new Map(),
       orderRefByClientRequestId: new Map(),
+      customersByPhone: new Map(),
+      sessionsByToken: new Map(),
       appliedSyncKeys: new Set(),
       entitySyncVersions: new Map(),
       syncAuditLog: [],
@@ -153,9 +187,71 @@ export class LocalBrowserPartnerApiClient implements PartnerApiClient {
     };
   }
 
+  async register_customer(
+    brand: PartnerBrandKey,
+    input: {
+      readonly fullName: string;
+      readonly phone: string;
+      readonly password: string;
+      readonly deliveryAddress?: string;
+    },
+  ): Promise<PartnerAuthResponse> {
+    const state = this.states[brand];
+    const phone = input.phone.trim();
+    if (state.customersByPhone.has(phone)) {
+      throw new Error("رقم الجوال مسجل مسبقاً في هذا التطبيق.");
+    }
+    const customer: PartnerCustomerDTO = {
+      customerId: `cust-${brand}-${Date.now()}`,
+      brand,
+      fullName: input.fullName.trim(),
+      phone,
+      deliveryAddress: (input.deliveryAddress ?? "").trim(),
+      createdAtIso: this.nowFn().toISOString(),
+    };
+    const token = `demo-tok-${brand}-${Date.now()}`;
+    state.customersByPhone.set(phone, { customer, password: input.password });
+    state.sessionsByToken.set(token, customer);
+    return {
+      customer,
+      sessionToken: token,
+      expiresAtIso: new Date(this.nowFn().getTime() + 86_400_000).toISOString(),
+    };
+  }
+
+  async login_customer(
+    brand: PartnerBrandKey,
+    input: { readonly phone: string; readonly password: string },
+  ): Promise<PartnerAuthResponse> {
+    const state = this.states[brand];
+    const rec = state.customersByPhone.get(input.phone.trim());
+    if (!rec || rec.password !== input.password) {
+      throw new Error("بيانات الدخول غير صحيحة.");
+    }
+    const token = `demo-tok-${brand}-${Date.now()}`;
+    state.sessionsByToken.set(token, rec.customer);
+    return {
+      customer: rec.customer,
+      sessionToken: token,
+      expiresAtIso: new Date(this.nowFn().getTime() + 86_400_000).toISOString(),
+    };
+  }
+
+  async logout_customer(brand: PartnerBrandKey, sessionToken: string): Promise<void> {
+    this.states[brand].sessionsByToken.delete(sessionToken);
+  }
+
+  async get_current_customer(
+    brand: PartnerBrandKey,
+    sessionToken: string,
+  ): Promise<PartnerCustomerDTO | null> {
+    return this.states[brand].sessionsByToken.get(sessionToken) ?? null;
+  }
+
   async create_order(
     brand: PartnerBrandKey,
     input: ClientCreateOrderInput,
+    sessionToken?: string | null,
   ): Promise<{ readonly order: PartnerOrderRecord; readonly isDuplicateClientRequest: boolean }> {
     const state = this.states[brand];
     const existingRef = state.orderRefByClientRequestId.get(input.clientRequestId);
@@ -209,6 +305,10 @@ export class LocalBrowserPartnerApiClient implements PartnerApiClient {
       updatedAtIso: nowIso,
     };
 
+    const sessionCustomer = sessionToken
+      ? state.sessionsByToken.get(sessionToken) ?? null
+      : null;
+
     const order: PartnerOrderRecord = {
       orderRef,
       brand,
@@ -217,6 +317,10 @@ export class LocalBrowserPartnerApiClient implements PartnerApiClient {
       branchId: branch.branchId,
       branchNameAr: branch.branchNameAr,
       externalStoreId: branch.externalStoreId,
+      customerId: sessionCustomer?.customerId ?? null,
+      customerName: sessionCustomer?.fullName ?? input.customerName ?? null,
+      customerPhone: sessionCustomer?.phone ?? input.customerPhone ?? null,
+      deliveryAddress: input.deliveryAddress?.trim() || sessionCustomer?.deliveryAddress || null,
       clientRequestId: input.clientRequestId,
       revisionSeq: 1,
       status: "NEW",
@@ -505,7 +609,13 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
     });
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
-      throw new Error(typeof body.error === "string" ? body.error : `HTTP_${res.status}`);
+      throw new Error(
+        typeof body.detail === "string"
+          ? body.detail
+          : typeof body.error === "string"
+            ? body.error
+            : `HTTP_${res.status}`,
+      );
     }
     return body as T;
   }
@@ -514,12 +624,65 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
     return this.request_json<PartnerBootstrapPayload>(brand, `/${brand}/bootstrap`);
   }
 
-  create_order(brand: PartnerBrandKey, input: ClientCreateOrderInput) {
+  register_customer(
+    brand: PartnerBrandKey,
+    input: {
+      readonly fullName: string;
+      readonly phone: string;
+      readonly password: string;
+      readonly deliveryAddress?: string;
+    },
+  ): Promise<PartnerAuthResponse> {
+    return this.request_json<PartnerAuthResponse>(brand, `/${brand}/customers/register`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  login_customer(
+    brand: PartnerBrandKey,
+    input: { readonly phone: string; readonly password: string },
+  ): Promise<PartnerAuthResponse> {
+    return this.request_json<PartnerAuthResponse>(brand, `/${brand}/customers/login`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async logout_customer(brand: PartnerBrandKey, sessionToken: string): Promise<void> {
+    await this.request_json<{ readonly ok: boolean }>(brand, `/${brand}/customers/logout`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+  }
+
+  async get_current_customer(
+    brand: PartnerBrandKey,
+    sessionToken: string,
+  ): Promise<PartnerCustomerDTO | null> {
+    try {
+      const res = await this.request_json<{ readonly customer: PartnerCustomerDTO }>(
+        brand,
+        `/${brand}/customers/me`,
+        { headers: { Authorization: `Bearer ${sessionToken}` } },
+      );
+      return res.customer;
+    } catch {
+      return null;
+    }
+  }
+
+  create_order(
+    brand: PartnerBrandKey,
+    input: ClientCreateOrderInput,
+    sessionToken?: string | null,
+  ) {
     return this.request_json<{
       readonly order: PartnerOrderRecord;
       readonly isDuplicateClientRequest: boolean;
     }>(brand, `/${brand}/orders`, {
       method: "POST",
+      headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
       body: JSON.stringify(input),
     });
   }
