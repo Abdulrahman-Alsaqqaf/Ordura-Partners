@@ -118,23 +118,25 @@ export function PartnerHeader({
               <button
                 type="button"
                 onClick={onInstall}
-                className="inline-flex items-center gap-1 rounded-xl border border-white/35 bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-black/25"
+                aria-label="تثبيت التطبيق"
+                title="تثبيت التطبيق"
+                className="inline-flex min-h-11 min-w-11 justify-center items-center gap-1 rounded-xl border border-white/35 bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-black/25"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>تثبيت التطبيق</span>
+                <span className="hidden sm:inline">تثبيت التطبيق</span>
               </button>
             )}
 
             {customer ? (
               <div className="inline-flex items-center gap-1.5 min-h-11 rounded-xl bg-black/15 px-2.5 py-1.5 text-xs font-bold text-white">
                 <User className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{customer.fullName}</span>
+                <span className="max-w-20 truncate sm:max-w-44" title={customer.fullName}>{customer.fullName}</span>
                 {onLogout && (
                   <button
                     type="button"
                     onClick={onLogout}
                     aria-label="تسجيل الخروج"
-                    className="mr-0.5 rounded p-0.5 hover:bg-white/20"
+                    className="grid size-10 place-items-center rounded-lg hover:bg-white/20"
                   >
                     <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>

@@ -198,8 +198,9 @@ export function HomeView({
             <button
               key={cat.key}
               type="button"
-              onClick={() => setSelectedCategory(cat.key)}
-              className="group flex w-20 lg:w-28 shrink-0 flex-col items-center gap-1.5 text-center"
+              aria-pressed={active}
+              onClick={() => setSelectedCategory(active ? "الكل" : cat.key)}
+              className="partner-category group flex w-20 lg:w-28 shrink-0 flex-col items-center gap-1.5 text-center"
             >
               <div
                 className="size-16 lg:size-20 overflow-hidden rounded-2xl border-2 bg-white shadow-xs transition motion-safe:group-hover:scale-[1.03]"
@@ -209,7 +210,7 @@ export function HomeView({
               >
                 <img
                   src={cat.image}
-                  alt={cat.label}
+                  alt=""
                   className="h-full w-full object-cover"
                 />
               </div>
@@ -234,7 +235,7 @@ export function HomeView({
       <div key="offers" id="offers-section" className="scroll-mt-24 space-y-3">
         <div className="flex items-center gap-2">
           <Tag className="h-4 w-4" style={{ color: "var(--p-promo-badge)" }} aria-hidden="true" />
-          <h2 className="text-base font-extrabold">عروض حصرية نشطة في {brand.nameAr}</h2>
+          <h2 className="text-base font-extrabold">عروض {brand.nameAr}</h2>
         </div>
         <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
           {promoOffers.map((offer) => (
@@ -294,7 +295,7 @@ export function HomeView({
             />
             {(hasLivePromo || restaurant.promoTagAr) && (
               <span className="partner-promo-badge absolute top-3 right-3 rounded-full px-2.5 py-1 text-[11px] font-extrabold shadow">
-                {hasLivePromo ? "عرض حصري نشط" : restaurant.promoTagAr}
+                {hasLivePromo ? "عرض خاص" : restaurant.promoTagAr}
               </span>
             )}
             <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-extrabold text-slate-900 shadow">
@@ -303,7 +304,7 @@ export function HomeView({
             </span>
           </div>
 
-          <div className="flex flex-1 flex-col gap-1.5 p-4">
+          <div className="flex w-full flex-1 flex-col gap-2 p-4">
             <div className="flex items-start justify-between gap-2">
               <h3 className="text-base font-extrabold">{restaurant.nameAr}</h3>
               {restaurant.ratingDemo && (
@@ -316,9 +317,14 @@ export function HomeView({
             <p className="line-clamp-1 text-xs" style={{ color: "var(--p-text-secondary)" }}>
               {restaurant.cuisineAr} · {restaurant.cityAr ?? "عدن"} {restaurant.areaAr ? `— ${restaurant.areaAr}` : ""}
             </p>
-            <div className="mt-auto flex items-center justify-between pt-2 text-[11px] font-semibold" style={{ color: "var(--p-text-secondary)" }}>
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--p-border)] pt-3 text-xs font-semibold" style={{ color: "var(--p-text-secondary)" }}>
               <span className="tabular-nums">التوصيل: {format_yer_display(restaurant.deliveryFeeMinor)}</span>
               <span>{itemCount} صنف</span>
+              <span className={restaurant.isOpen === false
+                ? "rounded-full bg-stone-100 px-2 py-1 text-stone-700"
+                : "rounded-full bg-emerald-50 px-2 py-1 text-emerald-800"}>
+                {restaurant.isOpen === false ? "مغلق" : "مفتوح"}
+              </span>
             </div>
           </div>
         </button>
@@ -357,10 +363,10 @@ export function HomeView({
               </span>
             )}
           </div>
-          <p className="truncate text-[11px]" style={{ color: "var(--p-text-secondary)" }}>
-            {restaurant.cuisineAr} · {restaurant.cityAr ?? "عدن"} — {restaurant.areaAr ?? ""}
+          <p className="line-clamp-2 text-xs" style={{ color: "var(--p-text-secondary)" }}>
+            {restaurant.cuisineAr} · {restaurant.cityAr}{restaurant.areaAr && " — " + restaurant.areaAr}
           </p>
-          <div className="flex flex-wrap items-center gap-2.5 text-xs lg:text-sm font-semibold" style={{ color: "var(--p-text-secondary)" }}>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs lg:text-sm font-semibold" style={{ color: "var(--p-text-secondary)" }}>
             <span className="inline-flex items-center gap-1">
               <Clock className="h-3 w-3" style={{ color: "var(--p-action)" }} aria-hidden="true" />
               <span>{restaurant.estimatedMinutes} د</span>
