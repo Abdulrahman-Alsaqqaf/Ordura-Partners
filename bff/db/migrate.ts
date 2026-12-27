@@ -236,6 +236,7 @@ if (isDirectEntry) {
         const res = await migrate_and_seed_partner_db(pool, brand, {
           storeIdOverrides: overrides[brand],
           primaryTenantId: process.env.PARTNER_PRIMARY_TENANT_ID?.trim() || undefined,
+          seedIfEmpty: process.env.PARTNER_DISABLE_DEMO_SEED?.trim().toLowerCase() !== "true",
         });
         console.log(`[Partner Migrate] ${res.brand} ready (seeded=${res.seeded})`);
       } finally {

@@ -990,20 +990,20 @@ export class PgPartnerStore implements PartnerBffStore {
         ],
       );
       for (const b of r.branches) {
-        await client.query(
+        const result = await client.query(
           `INSERT INTO partner_branches (
              brand_key, branch_id, tenant_id, branch_code, branch_name_ar,
              city_ar, district_ar, external_store_id, is_active, updated_at
            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
            ON CONFLICT (brand_key, branch_id) DO UPDATE SET
-             tenant_id = EXCLUDED.tenant_id,
              branch_code = EXCLUDED.branch_code,
              branch_name_ar = EXCLUDED.branch_name_ar,
              city_ar = EXCLUDED.city_ar,
              district_ar = EXCLUDED.district_ar,
              external_store_id = EXCLUDED.external_store_id,
              is_active = EXCLUDED.is_active,
-             updated_at = NOW()`,
+             updated_at = NOW()
+           WHERE partner_branches.tenant_id = EXCLUDED.tenant_id`,
           [
             brand,
             b.branchId,
@@ -1016,6 +1016,9 @@ export class PgPartnerStore implements PartnerBffStore {
             b.isActive,
           ],
         );
+        if (result.rowCount !== 1) {
+          throw new PartnerStoreError("BRANCH_TENANT_MISMATCH", 409, "Branch belongs to another restaurant.");
+        }
       }
       await client.query("COMMIT");
       return { outcome: "APPLIED" };
