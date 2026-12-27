@@ -11,6 +11,7 @@
     "dev:web:partner-a": "vite --port 5174",
     "dev:web:partner-b": "vite --port 5175",
     "dev:bff": "node ./bff/server.ts",
+    "db:migrate": "node ./bff/db/migrate.ts",
     "build": "tsc --noEmit && vite build",
     "build:partner-a": "node scripts/build_brand.mjs partner_a",
     "build:partner-b": "node scripts/build_brand.mjs partner_b",
@@ -20,7 +21,9 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@types/pg": "^8.23.1",
     "lucide-react": "^1.94.0",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { PARTNER_BRANDS, type PartnerBrandKey } from "../shared/brands.ts";
 import type {
   CanonicalOrderStatus,
-  CartSelection,
   CatalogSyncPayload,
   InboundSyncAuditEntry,
   PartnerCatalogItem,
@@ -28,6 +27,8 @@ import {
 } from "./ordura_payload_builders.ts";
 import type { WebhookSigner } from "./ordura_signer.ts";
 
+import { PartnerStoreError, type CreateOrderInput, type PartnerBffStore, type PartnerStatusSummary } from "./partner_store_types.ts";
+
 export type PartnerBffMode = "live" | "demo";
 
 export interface ReceiptFetchResult {
@@ -44,6 +45,7 @@ export interface ReceiptFetchResult {
 export interface OutboundDeliveryTransport {
   send_webhook(params: {
     readonly brand: PartnerBrandKey;
+    readonly tenantId?: string;
     readonly path: string;
     readonly deliveryId: string;
     readonly rawBody: Buffer;
@@ -56,6 +58,7 @@ export interface OutboundDeliveryTransport {
   }>;
   fetch_receipt?(params: {
     readonly brand: PartnerBrandKey;
+    readonly tenantId?: string;
     readonly rawEventId: string;
   }): Promise<ReceiptFetchResult>;
 }
@@ -84,17 +87,14 @@ interface PartnerState {
   orderSeq: number;
 }
 
-export interface CreateOrderInput {
-  readonly tenantId: string;
-  readonly branchId: string;
-  readonly clientRequestId: string;
-  readonly selections: readonly CartSelection[];
-  readonly omitPartnerBNoticeId?: boolean;
-}
+export type { CreateOrderInput } from "./partner_store_types.ts";
 
 export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
   private readonly baseUrl: string;
   private readonly signers: Partial<Record<PartnerBrandKey, WebhookSigner>>;
+  private readonly signersByTenant: Readonly<
+    Record<string, Partial<Record<PartnerBrandKey, WebhookSigner>>>
+  >;
   private readonly fetchImpl: typeof fetch;
   private readonly nowEpochSec: () => number;
   private readonly mode: PartnerBffMode;
@@ -102,23 +102,36 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
   constructor(config: {
     readonly baseUrl: string;
     readonly signers: Partial<Record<PartnerBrandKey, WebhookSigner>>;
+    readonly signersByTenant?: Readonly<
+      Record<string, Partial<Record<PartnerBrandKey, WebhookSigner>>>
+    >;
     readonly mode?: PartnerBffMode;
     readonly fetchImpl?: typeof fetch;
     readonly nowEpochSec?: () => number;
   }) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
     this.signers = config.signers;
+    this.signersByTenant = config.signersByTenant ?? {};
     this.mode = config.mode ?? "live";
     this.fetchImpl = config.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.nowEpochSec = config.nowEpochSec ?? (() => Math.floor(Date.now() / 1000));
   }
 
+  private resolve_signer(brand: PartnerBrandKey, tenantId?: string): WebhookSigner | undefined {
+    if (tenantId && this.signersByTenant[tenantId]?.[brand]) {
+      return this.signersByTenant[tenantId]?.[brand];
+    }
+    return this.signers[brand];
+  }
+
   has_signer(brand: PartnerBrandKey): boolean {
-    return Boolean(this.signers[brand]);
+    if (this.signers[brand]) return true;
+    return Object.values(this.signersByTenant).some((m) => Boolean(m[brand]));
   }
 
   async send_webhook(params: {
     readonly brand: PartnerBrandKey;
+    readonly tenantId?: string;
     readonly path: string;
     readonly deliveryId: string;
     readonly rawBody: Buffer;
@@ -141,7 +154,7 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
           };
     }
 
-    const signer = this.signers[params.brand];
+    const signer = this.resolve_signer(params.brand, params.tenantId);
     if (!signer) {
       return this.mode === "demo"
         ? {
@@ -209,12 +222,13 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
 
   async fetch_receipt(params: {
     readonly brand: PartnerBrandKey;
+    readonly tenantId?: string;
     readonly rawEventId: string;
   }): Promise<ReceiptFetchResult> {
     if (!this.baseUrl) {
       return { ok: false, httpStatus: 503, derivedState: null, errorMessage: "MISSING_ORDURA_URL" };
     }
-    const signer = this.signers[params.brand];
+    const signer = this.resolve_signer(params.brand, params.tenantId);
     if (!signer) {
       return { ok: false, httpStatus: 503, derivedState: null, errorMessage: "MISSING_SIGNER" };
     }
@@ -272,8 +286,9 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
  *   delivers webhooks with stable `X-Ordura-Delivery-Id` (`IDM-5`), and supports safe retries &
  *   duplicate delivery testing.
  */
-export class PartnerSimulatorStore {
+export class PartnerSimulatorStore implements PartnerBffStore {
   readonly mode: PartnerBffMode;
+  readonly storage = "memory" as const;
   private readonly states: Record<PartnerBrandKey, PartnerState>;
   private readonly transport: OutboundDeliveryTransport | null;
   private readonly nowFn: () => Date;
@@ -313,10 +328,12 @@ export class PartnerSimulatorStore {
     };
   }
 
-  get_status_summary() {
+  get_status_summary(): PartnerStatusSummary {
     return {
       mode: this.mode,
+      storage: "memory",
       orduraConfigured: this.configuredSigners,
+      databases: { partner_a: "memory", partner_b: "memory" },
     };
   }
 
@@ -350,10 +367,15 @@ export class PartnerSimulatorStore {
     return this.states[brand].promotionsByTenant[tenantId] ?? [];
   }
 
-  list_orders(brand: PartnerBrandKey): readonly PartnerOrderRecord[] {
-    return [...this.states[brand].ordersByRef.values()].sort((a, b) =>
-      b.placedAtIso.localeCompare(a.placedAtIso),
-    );
+  list_orders(
+    brand: PartnerBrandKey,
+    options?: { readonly customerId?: string },
+  ): readonly PartnerOrderRecord[] {
+    const all = [...this.states[brand].ordersByRef.values()];
+    const filtered = options?.customerId
+      ? all.filter((o) => o.customerId === options.customerId)
+      : all;
+    return filtered.sort((a, b) => b.placedAtIso.localeCompare(a.placedAtIso));
   }
 
   get_order(brand: PartnerBrandKey, orderRef: string): PartnerOrderRecord | null {
@@ -368,6 +390,9 @@ export class PartnerSimulatorStore {
     const items = this.get_catalog(brand, tenantId).map((item) => ({
       canonicalMenuItemId: item.canonicalMenuItemId,
       externalItemId: item.externalItemId,
+      imageUrl: item.imageUrl ?? null,
+      isPopular: Boolean(item.isPopular),
+      modifiersCount: item.modifiers.length,
       basePriceMinor: item.basePriceMinor,
       channelPriceMinor: item.channelPriceMinor,
       isPublished: item.isPublished,
@@ -563,6 +588,9 @@ export class PartnerSimulatorStore {
     if (existingRef) {
       const existingOrder = state.ordersByRef.get(existingRef);
       if (existingOrder) {
+        if ((existingOrder.customerId ?? null) !== (input.customerId ?? null)) {
+          throw new PartnerStoreError("ORDER_REQUEST_CONFLICT", 409, "معرّف الطلب مستخدم بالفعل.");
+        }
         return { order: existingOrder, isDuplicateClientRequest: true };
       }
     }
@@ -603,6 +631,10 @@ export class PartnerSimulatorStore {
       branchId: branch.branchId,
       branchNameAr: branch.branchNameAr,
       externalStoreId: branch.externalStoreId,
+      customerId: input.customerId ?? null,
+      customerName: input.customerName ?? null,
+      customerPhone: input.customerPhone ?? null,
+      deliveryAddress: input.deliveryAddress ?? null,
       clientRequestId: input.clientRequestId,
       revisionSeq: 1,
       status: "NEW",
@@ -672,12 +704,31 @@ export class PartnerSimulatorStore {
     brand: PartnerBrandKey,
     orderRef: string,
     nextStatus: CanonicalOrderStatus,
-    options?: { readonly cancelReason?: string; readonly omitPartnerBNoticeId?: boolean },
+    options?: {
+      readonly cancelReason?: string;
+      readonly omitPartnerBNoticeId?: boolean;
+      readonly actorCustomerId?: string;
+    },
   ): Promise<PartnerOrderRecord> {
     const state = this.states[brand];
     const current = state.ordersByRef.get(orderRef);
     if (!current) {
       throw new Error(`الطلب غير موجود: ${orderRef}`);
+    }
+
+    if (options?.actorCustomerId) {
+      if (current.customerId !== options.actorCustomerId) {
+        throw new PartnerStoreError("ORDER_NOT_FOUND", 404, "الطلب غير موجود.");
+      }
+      if (nextStatus !== "CANCELLED") {
+        throw new PartnerStoreError("FORBIDDEN_STATUS_ACTION", 403, "يمكن للعميل إلغاء طلبه فقط.");
+      }
+    }
+    if (options?.actorCustomerId && current.status !== "NEW" && current.status !== "PENDING_CONFIRMATION") {
+      throw new PartnerStoreError("CUSTOMER_CANCELLATION_CLOSED", 409, "انتهت مهلة إلغاء الطلب من التطبيق.");
+    }
+    if (current.status === "DELIVERED" || current.status === "CANCELLED") {
+      throw new PartnerStoreError("INVALID_ORDER_TRANSITION", 409, "الطلب في حالة نهائية.");
     }
 
     const nowIso = this.nowFn().toISOString();

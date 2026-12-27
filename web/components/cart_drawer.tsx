@@ -1,20 +1,27 @@
-import { Minus, Plus, Send, ShoppingBag, Trash2, X } from "lucide-react";
-import type { PartnerBrandKey } from "../../shared/brands";
-import type { CartSelection, PartnerCatalogItem, PartnerPromotion } from "../../shared/models";
+import { MapPin, Minus, Plus, Send, ShoppingBag, Trash2, WifiOff, X } from "lucide-react";
+import type {
+  CartSelection,
+  PartnerAddressDTO,
+  PartnerCatalogItem,
+  PartnerCustomerDTO,
+  PartnerPromotion,
+} from "../../shared/models";
 import { compute_cart_totals, format_yer_display } from "../../shared/pricing";
 
 interface CartDrawerProps {
   readonly isOpen: boolean;
-  readonly brandKey: PartnerBrandKey;
+  readonly isOnline: boolean;
   readonly restaurantNameAr: string;
   readonly branchNameAr: string;
   readonly branchId: string;
   readonly deliveryFeeMinor: number;
+  readonly customer?: PartnerCustomerDTO | null;
+  readonly addresses: readonly PartnerAddressDTO[];
+  readonly deliveryAddress: string;
+  readonly onChangeDeliveryAddress: (val: string) => void;
   readonly selections: readonly CartSelection[];
   readonly catalog: readonly PartnerCatalogItem[];
   readonly promotions: readonly PartnerPromotion[];
-  readonly omitPartnerBNoticeId: boolean;
-  readonly onToggleOmitNoticeId: (next: boolean) => void;
   readonly isSubmitting: boolean;
   readonly onUpdateQuantity: (index: number, delta: number) => void;
   readonly onRemoveLine: (index: number) => void;
@@ -24,16 +31,18 @@ interface CartDrawerProps {
 
 export function CartDrawer({
   isOpen,
-  brandKey,
+  isOnline,
   restaurantNameAr,
   branchNameAr,
   branchId,
   deliveryFeeMinor,
+  customer,
+  addresses,
+  deliveryAddress,
+  onChangeDeliveryAddress,
   selections,
   catalog,
   promotions,
-  omitPartnerBNoticeId,
-  onToggleOmitNoticeId,
   isSubmitting,
   onUpdateQuantity,
   onRemoveLine,
@@ -68,7 +77,7 @@ export function CartDrawer({
       aria-label="سلة المشتريات"
     >
       <div
-        className="flex h-full w-full max-w-md flex-col justify-between shadow-2xl"
+        className="flex h-full w-full max-w-md flex-col justify-between overflow-y-auto shadow-2xl"
         style={{ backgroundColor: "var(--p-surface)", color: "var(--p-text-primary)" }}
       >
         <div
@@ -76,9 +85,9 @@ export function CartDrawer({
           style={{ borderColor: "var(--p-border)" }}
         >
           <div className="flex items-center gap-2">
-            <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+            <ShoppingBag className="h-5 w-5" style={{ color: "var(--p-action)" }} aria-hidden="true" />
             <div>
-              <h2 className="text-base font-bold">سلة الطلب</h2>
+              <h2 className="text-base font-bold">السلة وإتمام الطلب</h2>
               <p className="text-xs" style={{ color: "var(--p-text-secondary)" }}>
                 {restaurantNameAr} · {branchNameAr}
               </p>
@@ -88,18 +97,18 @@ export function CartDrawer({
             type="button"
             onClick={onClose}
             aria-label="إغلاق السلة"
-            className="rounded-lg p-1.5 hover:bg-black/5"
+            className="grid size-11 place-items-center rounded-lg hover:bg-black/5"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-5">
+        <div className="min-h-32 flex-1 space-y-3 overflow-y-auto p-5">
           {selections.length === 0 ? (
             <div className="partner-surface-subtle rounded-2xl p-6 text-center text-sm">
               <p className="font-semibold">سلتك فارغة حالياً</p>
               <p className="mt-1 text-xs" style={{ color: "var(--p-text-secondary)" }}>
-                أضف أصنافاً من القائمة لتجربة إنشاء الطلب وإرساله عبر مسار ORDURA المعتمد.
+                تصفّح المطاعم وأضف وجباتك المفضلة لإتمام الطلب بكل سهولة.
               </p>
             </div>
           ) : computationError ? (
@@ -122,7 +131,7 @@ export function CartDrawer({
                     )}
                     {line.promotionId && (
                       <span className="partner-promo-badge mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold">
-                        سعر عرض مخصص
+                        سعر عرض
                       </span>
                     )}
                   </div>
@@ -130,19 +139,19 @@ export function CartDrawer({
                     type="button"
                     onClick={() => onRemoveLine(index)}
                     aria-label={`حذف ${line.itemNameAr}`}
-                    className="rounded p-1 text-rose-700 hover:bg-rose-50"
+                    className="grid size-11 place-items-center rounded-lg text-rose-700 hover:bg-rose-50"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
 
                 <div className="mt-3 flex items-center justify-between">
-                  <div className="inline-flex items-center gap-2 rounded-lg border px-2 py-1" style={{ borderColor: "var(--p-border)" }}>
+                  <div className="inline-flex items-center gap-1 rounded-xl border" style={{ borderColor: "var(--p-border)" }}>
                     <button
                       type="button"
                       onClick={() => onUpdateQuantity(index, -1)}
                       aria-label="تقليل الكمية"
-                      className="p-0.5"
+                      className="grid size-11 place-items-center rounded-lg text-[var(--p-action)] hover:bg-[var(--p-primary-soft)]"
                     >
                       <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -151,7 +160,7 @@ export function CartDrawer({
                       type="button"
                       onClick={() => onUpdateQuantity(index, 1)}
                       aria-label="زيادة الكمية"
-                      className="p-0.5"
+                      className="grid size-11 place-items-center rounded-lg text-[var(--p-action)] hover:bg-[var(--p-primary-soft)]"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -169,16 +178,79 @@ export function CartDrawer({
           className="space-y-3 border-t p-5"
           style={{ borderColor: "var(--p-border)", backgroundColor: "var(--p-surface-subtle)" }}
         >
-          {brandKey === "partner_b" && (
-            <label className="flex cursor-pointer items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={omitPartnerBNoticeId}
-                onChange={(e) => onToggleOmitNoticeId(e.target.checked)}
-              />
-              <span>اختبار Partner B بدون `notice_id` (مسار التوافق البديل في ORDURA)</span>
-            </label>
+          {!isOnline && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-950"
+            >
+              <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>لا يوجد اتصال بالإنترنت — لا يمكن تأكيد الطلب حتى يعود الاتصال.</span>
+            </div>
           )}
+
+          <div className="space-y-2 text-xs">
+            {customer && (
+              <p className="font-semibold">
+                المستلم: <strong>{customer.fullName}</strong> ({customer.phone})
+              </p>
+            )}
+
+            {addresses.length > 0 && (
+              <div className="space-y-1">
+                <span className="font-semibold">اختر من عناوينك المحفوظة:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {addresses.map((addr) => {
+                    const formatted = [addr.city, addr.area, addr.streetAddress]
+                      .filter(Boolean)
+                      .join(" — ");
+                    const selected = deliveryAddress === formatted;
+                    return (
+                      <button
+                        key={addr.addressId}
+                        type="button"
+                        onClick={() => onChangeDeliveryAddress(formatted)}
+                        className="inline-flex min-h-11 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition"
+                        style={
+                          selected
+                            ? {
+                                backgroundColor: "var(--p-action)",
+                                borderColor: "var(--p-action)",
+                                color: "#fff",
+                              }
+                            : { backgroundColor: "#fff", borderColor: "var(--p-border)" }
+                        }
+                      >
+                        <MapPin className="h-3 w-3" aria-hidden="true" />
+                        <span>{addr.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <label className="block space-y-1">
+              <span className="font-semibold">عنوان التوصيل</span>
+              <input
+                type="text"
+                value={deliveryAddress}
+                onChange={(e) => onChangeDeliveryAddress(e.target.value)}
+                placeholder="المدينة — المنطقة — اسم الشارع أو رقم المبنى"
+                className="min-h-12 w-full rounded-xl border bg-white px-3 py-2 text-base sm:text-sm outline-none"
+                style={{ borderColor: "var(--p-border)" }}
+              />
+            </label>
+
+            <div
+              className="flex items-center justify-between rounded-lg border bg-white px-3 py-2 text-xs"
+              style={{ borderColor: "var(--p-border)" }}
+            >
+              <span className="font-semibold">طريقة الدفع</span>
+              <span className="font-bold" style={{ color: "var(--p-action)" }}>
+                الدفع عند الاستلام
+              </span>
+            </div>
+          </div>
 
           {computedTotals && (
             <dl className="space-y-1.5 text-xs">
@@ -190,7 +262,7 @@ export function CartDrawer({
               </div>
               {computedTotals.discountMinor > 0 && (
                 <div className="flex justify-between font-bold" style={{ color: "var(--p-promo-badge)" }}>
-                  <dt>خصم العروض المخصصة</dt>
+                  <dt>الخصم</dt>
                   <dd className="tabular-nums">-{format_yer_display(computedTotals.discountMinor)}</dd>
                 </div>
               )}
@@ -214,12 +286,18 @@ export function CartDrawer({
 
           <button
             type="button"
-            disabled={!computedTotals || isSubmitting}
+            disabled={!computedTotals || isSubmitting || !isOnline}
             onClick={onSubmitOrder}
             className="partner-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
-            <span>{isSubmitting ? "جاري إرسال الطلب إلى ORDURA..." : "تأكيد وإرسال الطلب"}</span>
+            <span>
+              {!isOnline
+                ? "بانتظار عودة الاتصال بالإنترنت"
+                : isSubmitting
+                  ? "جاري إرسال طلبك..."
+                  : "تأكيد وإرسال الطلب"}
+            </span>
           </button>
         </div>
       </div>

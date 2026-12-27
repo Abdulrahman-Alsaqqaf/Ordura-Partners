@@ -1,32 +1,39 @@
 import type { PartnerBrandConfig } from "../../shared/brands";
 
 /**
- * Isolated brand configuration for Partner B (سفرة عدن التجريبي / Sufrah Aden Demo).
- *
- * Security boundary:
- * - Contains ONLY public display identity, color metadata, non-secret capability profile,
- *   and public API endpoint paths/env-key names.
- * - NEVER add webhook signing secrets or credentials to this file.
+ * Isolated brand configuration for Partner B (لقمة / Luqmah).
+ * Palette: Fresh Emerald Green & White with categories/restaurants first & compact cards.
  */
 export const PARTNER_B_CONFIG: PartnerBrandConfig = {
   key: "partner_b",
   sourceCode: "mock_partner_b",
-  nameAr: "سفرة عدن التجريبي",
-  nameEn: "Sufrah Aden Demo",
-  taglineAr: "أشهى المأكولات المحلية إلى بابك — قناة Partner B المحاكاة",
-  simulationDisclaimerAr:
-    "تطبيق توصيل تجريبي لمحاكاة التكامل مع ORDURA (Partner B) — لا يمثل شركة توصيل تجارية قائمة.",
-  monogram: "سف",
+  nameAr: "لقمة",
+  nameEn: "Luqmah",
+  shortNameAr: "لقمة",
+  taglineAr: "لقمتك الطازجة من مطاعم عدن وصنعاء وتعز",
+  simulationDisclaimerAr: "",
+  monogram: "لق",
   logoPath: "partners/partner_b/logo.svg",
+  iconDir: "luqmah",
   colors: {
-    canvas: "#fdfaf6",
+    canvas: "#f4fbf7",
     surface: "#ffffff",
-    headerBg: "#581228",
-    primary: "#9f1239",
-    primaryHover: "#881337",
-    promoBg: "#fffbeb",
-    promoBadge: "#b45309",
-    textPrimary: "#29141b",
+    headerBg: "#047857",
+    primary: "#059669",
+    primaryHover: "#047857",
+    promoBg: "#ecfdf5",
+    promoBadge: "#047857",
+    textPrimary: "#0f2419",
+  },
+  layout: {
+    homeSectionsOrder: ["categories", "restaurants", "promo_banner", "offers"],
+    restaurantCardVariant: "compact-horizontal",
+    promoBannerTitleAr: "اختيارات لقمة المميزة",
+    promoBannerSubtitleAr: "تصفّح المطاعم حسب منطقتك وقارن أوقات التوصيل بكل سهولة",
+    promoBannerCtaAr: "تصفّح المطاعم",
+    promoBannerCtaAction: "restaurants",
+    secondaryBannerTitleAr: "طلب مريح ودفع عند الاستلام",
+    secondaryBannerSubtitleAr: "احفظ عناوينك وتابع حالة طلبك مباشرةً من التحضير حتى التسليم",
   },
   api: {
     defaultBffBasePath: "/api/sim",
@@ -48,10 +55,10 @@ export const PARTNER_B_CONFIG: PartnerBrandConfig = {
     supportsReconciliationPull: true,
   },
   statusLabelsAr: {
-    "10_NEW": "طلب جديد",
+    "10_NEW": "تم استلام الطلب",
     "20_CONFIRMED": "تم تأكيد المطعم",
-    "30_COOKING": "جاري الطهي",
-    "40_PACKED": "تم التغليف والجاهزية",
+    "30_COOKING": "جاري التحضير",
+    "40_PACKED": "جاهز للاستلام",
     "50_ON_WAY": "المندوب في الطريق",
     "60_DROPPED_OFF": "تم التسليم",
     "99_VOIDED": "ملغى",

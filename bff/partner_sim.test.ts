@@ -1,3 +1,4 @@
+import { with_test_customer_sessions } from "./test_customer_sessions.ts";
 import { createHmac } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it, vi } from "vitest";
@@ -319,7 +320,7 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
     const fixedNow = new Date("2026-12-25T12:00:00Z");
     const store = new PartnerSimulatorStore({ nowFn: () => fixedNow });
     const server = create_partner_sim_server({
-      store,
+      store: with_test_customer_sessions(store),
       syncSharedToken: "sync-secret-test-token",
     });
 
@@ -339,7 +340,7 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
       // Unauthorized sync call must be rejected with 401
       const unauthRes = await fetch(`${base}/api/sim/partner_a/sync/promotions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1" },
         body: JSON.stringify({}),
       });
       expect(unauthRes.status).toBe(401);
@@ -348,7 +349,7 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
       const syncRes = await fetch(`${base}/api/sim/partner_a/sync/promotions`, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json",
+          "Content-Type": "application/json", "X-Partner-Customer-Request": "1",
           "X-Partner-Sync-Token": "sync-secret-test-token",
         },
         body: JSON.stringify({
@@ -393,7 +394,7 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
       // Order creation over HTTP applies Partner A discount (4,400 + 800 delivery = 5,200 YER)
       const orderRes = await fetch(`${base}/api/sim/partner_a/orders`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", Cookie: "__Secure-ordura-partner_a=owner-partner_a" },
         body: JSON.stringify({
           tenantId: SHARED_ORDURA_IDS.tenantRaydan,
           branchId: SHARED_ORDURA_IDS.branchSanaaHadda,
@@ -419,4 +420,86 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
       });
     }
   });
+  it.each(["partner_a", "partner_b"] as const)(
+    "restricts customer orders and service operations for %s",
+    async (brand) => {
+      const store = with_test_customer_sessions(new PartnerSimulatorStore());
+      const otherBrand = brand === "partner_a" ? "partner_b" : "partner_a";
+      const operatorToken = "operator-" + brand;
+      const syncToken = "local-sync-service";
+      const server = create_partner_sim_server({
+        store,
+        syncSharedToken: syncToken,
+        operationsTokens: { partner_a: "operator-partner_a", partner_b: "operator-partner_b" },
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/api/sim/" + brand;
+      const owner = { Cookie: "__Secure-ordura-" + brand + "=owner-" + brand, "X-Partner-Customer-Request": "1" };
+      const other = { Cookie: "__Secure-ordura-" + brand + "=other-" + brand, "X-Partner-Customer-Request": "1" };
+      const post = (path: string, body: object, headers: Record<string, string> = {}) => fetch(base + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Partner-Customer-Request": "1", ...headers },
+        body: JSON.stringify(body),
+      });
+
+      try {
+        const checkout = {
+          tenantId: SHARED_ORDURA_IDS.tenantRaydan,
+          branchId: SHARED_ORDURA_IDS.branchSanaaHadda,
+          clientRequestId: "order-authorization-fixture",
+          selections: [{ canonicalMenuItemId: SHARED_ORDURA_IDS.itemBurmah, quantity: 1, modifierIds: [] }],
+        };
+        expect((await post("/orders", checkout)).status).toBe(401);
+        const missingProof = await fetch(base + "/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: owner.Cookie },
+          body: JSON.stringify(checkout),
+        });
+        expect(missingProof.status).toBe(403);
+        expect((await post("/orders", checkout, { ...owner, "Sec-Fetch-Site": "same-site" })).status).toBe(403);
+        const created = await post("/orders", checkout, owner);
+        expect(created.status).toBe(201);
+        const { order } = await created.json();
+        const path = "/orders/" + order.orderRef;
+
+        const publicData = await (await fetch(base + "/bootstrap")).json();
+        expect(publicData.restaurants.length).toBeGreaterThan(0);
+        expect(publicData.orders).toEqual([]);
+        expect(publicData.syncAuditLog).toEqual([]);
+        expect((await fetch(base + path)).status).toBe(401);
+        expect((await fetch(base + path, { headers: other })).status).toBe(404);
+        expect((await fetch(base + path, { headers: owner })).status).toBe(200);
+        const personal = await (await fetch(base + "/customers/me/orders", { headers: owner })).json();
+        const unrelated = await (await fetch(base + "/customers/me/orders", { headers: other })).json();
+        expect(personal.orders.map((entry: { orderRef: string }) => entry.orderRef)).toEqual([order.orderRef]);
+        expect(unrelated.orders).toEqual([]);
+        expect((await post("/orders", checkout, owner)).status).toBe(200);
+        expect((await post("/orders", checkout, other)).status).toBe(409);
+        expect((await post(path + "/receipts/refresh", {}, other)).status).toBe(404);
+        expect((await post(path + "/retry", { deliveryId: "fixture" }, owner)).status).toBe(401);
+
+        const update = { status: "PREPARING" };
+        expect((await post(path + "/status", update)).status).toBe(401);
+        expect((await post(path + "/status", update, owner)).status).toBe(403);
+        expect((await post(path + "/status", { status: "CANCELLED" }, other)).status).toBe(404);
+        expect((await post(path + "/status", update, { "X-Partner-Operations-Token": "operator-" + otherBrand })).status).toBe(401);
+        expect((await post(path + "/status", update, { "X-Partner-Operations-Token": syncToken })).status).toBe(401);
+        expect((await post("/sync/order-status", update)).status).toBe(401);
+
+        const advanced = await post(path + "/status", update, { "X-Partner-Operations-Token": operatorToken });
+        expect(advanced.status).toBe(200);
+        expect((await advanced.json()).order.status).toBe("PREPARING");
+        expect((await post(path + "/status", { status: "CANCELLED" }, owner)).status).toBe(409);
+        const second = await post("/orders", { ...checkout, clientRequestId: "customer-cancel-fixture" }, owner);
+        expect(second.status).toBe(201);
+        const { order: secondOrder } = await second.json();
+        const cancelled = await post("/orders/" + secondOrder.orderRef + "/status", { status: "CANCELLED" }, owner);
+        expect(cancelled.status).toBe(200);
+        expect((await cancelled.json()).order.status).toBe("CANCELLED");
+      } finally {
+        await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+      }
+    },
+  );
+
 });

@@ -3,21 +3,16 @@
 @import "../../partners/partner_b/theme.css";
 
 /*
- * Partner Apps Shared Base Stylesheet
- *
- * Per-partner palettes live in isolated files:
- * - `partners/partner_a/theme.css` (Warm Emerald & Coral)
- * - `partners/partner_b/theme.css` (Deep Burgundy & Saffron)
- *
- * Neither Partner A nor Partner B shares ORDURA's own Navy (#0B2E3B) / Teal (#0B6670) identity.
+ * Partner Apps Shared Base Stylesheet (`Mobile-First` + Full RTL)
+ * - `partners/partner_a/theme.css` -> Partner A (وصّلي: Orange & White)
+ * - `partners/partner_b/theme.css` -> Partner B (لقمة: Green & White)
  */
 
 :root {
-  font-family: "IBM Plex Sans Arabic", "IBM Plex Sans", "Segoe UI", Tahoma, Arial, sans-serif;
+  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
   line-height: 1.5;
   font-synthesis-weight: none;
   text-rendering: optimizeLegibility;
-  /* Official ORDURA reference tokens strictly for the ORDURA integration badge */
   --ordura-primary-900: #0b2e3b;
   --ordura-primary-700: #0b6670;
   --ordura-primary-500: #14b8a6;
@@ -29,8 +24,8 @@
 body {
   margin: 0;
   min-height: 100vh;
-  background-color: #f7faf8;
-  color: #13221d;
+  background-color: #fffaf5;
+  color: #1f140d;
 }
 
 .tabular-nums {
@@ -53,14 +48,19 @@ body {
   border: 1px solid var(--p-border);
 }
 
+.partner-banner-gradient {
+  background: linear-gradient(125deg, var(--p-banner-from), var(--p-banner-to));
+  color: #ffffff;
+}
+
 .partner-btn-primary {
-  background-color: var(--p-primary);
+  background-color: var(--p-action);
   color: #ffffff;
   transition: background-color 150ms ease, transform 100ms ease;
 }
 
 .partner-btn-primary:hover:not(:disabled) {
-  background-color: var(--p-primary-hover);
+  background-color: var(--p-action-hover);
 }
 
 .partner-btn-primary:disabled {
@@ -77,4 +77,86 @@ body {
 .partner-promo-badge {
   background-color: var(--p-promo-badge);
   color: #ffffff;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.partner-banner-photo {
+  mask-image: linear-gradient(to right, black 8%, transparent 46%);
+}
+
+.partner-search:focus-within,
+.partner-shell [role="dialog"] :is(input, textarea, select):focus-visible,
+.partner-shell :is(button, a):focus-visible {
+  outline: 3px solid var(--p-primary-ink);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px white;
+}
+
+.partner-shell button:enabled {
+  cursor: pointer;
+}
+
+.partner-btn-primary {
+  min-height: 2.75rem;
+}
+
+.partner-nav-item[aria-current="page"] .partner-nav-icon {
+  background: var(--p-primary-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .partner-nav-icon {
+    transition: background-color 160ms ease, transform 160ms ease;
+  }
+
+  .partner-nav-item[aria-current="page"] .partner-nav-icon {
+    transform: translateY(-2px);
+  }
+
+  .partner-btn-primary:enabled:active,
+  .partner-banner-gradient button:active {
+    transform: scale(0.98);
+  }
+
+  .partner-banner-gradient {
+    animation: partner-banner-enter 280ms ease-out;
+  }
+}
+
+@keyframes partner-banner-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .partner-shell *,
+  .partner-shell *::before,
+  .partner-shell *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.partner-shell [role="dialog"] > div {
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .partner-shell [role="dialog"] > div {
+    animation: partner-sheet-enter 190ms ease-out;
+  }
+}
+
+@keyframes partner-sheet-enter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
 }

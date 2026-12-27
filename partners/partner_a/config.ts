@@ -1,32 +1,39 @@
 import type { PartnerBrandConfig } from "../../shared/brands";
 
 /**
- * Isolated brand configuration for Partner A (وصّلي التجريبي / Wasli Demo).
- *
- * Security boundary:
- * - Contains ONLY public display identity, color metadata, non-secret capability profile,
- *   and public API endpoint paths/env-key names.
- * - NEVER add webhook signing secrets or credentials to this file.
+ * Isolated brand configuration for Partner A (وصّلي / Wassily).
+ * Palette: Energetic Orange & White with prominent daily banners & hero restaurant cards.
  */
 export const PARTNER_A_CONFIG: PartnerBrandConfig = {
   key: "partner_a",
   sourceCode: "mock_partner_a",
-  nameAr: "وصّلي التجريبي",
-  nameEn: "Wasli Demo",
-  taglineAr: "توصيل سريع للمطاعم اليمنية — قناة Partner A المحاكاة",
-  simulationDisclaimerAr:
-    "تطبيق توصيل تجريبي لمحاكاة التكامل مع ORDURA (Partner A) — لا يمثل شركة توصيل تجارية قائمة.",
+  nameAr: "وصّلي",
+  nameEn: "Wassily",
+  shortNameAr: "وصّلي",
+  taglineAr: "أسرع توصيل لمطاعمك المفضلة في اليمن",
+  simulationDisclaimerAr: "",
   monogram: "وص",
   logoPath: "partners/partner_a/logo.svg",
+  iconDir: "wassily",
   colors: {
-    canvas: "#f5faf7",
+    canvas: "#fffaf5",
     surface: "#ffffff",
-    headerBg: "#064e3b",
-    primary: "#047857",
-    primaryHover: "#065f46",
-    promoBg: "#fff1f2",
-    promoBadge: "#be123c",
-    textPrimary: "#10241c",
+    headerBg: "#ea580c",
+    primary: "#ea580c",
+    primaryHover: "#c2410c",
+    promoBg: "#fff7ed",
+    promoBadge: "#dc2626",
+    textPrimary: "#1f140d",
+  },
+  layout: {
+    homeSectionsOrder: ["promo_banner", "categories", "offers", "restaurants"],
+    restaurantCardVariant: "hero-large",
+    promoBannerTitleAr: "عروض وصّلي اليومية",
+    promoBannerSubtitleAr: "توصيل سريع وخصومات يومية حصرية من أشهر المطابخ اليمنية",
+    promoBannerCtaAr: "اكتشف العروض",
+    promoBannerCtaAction: "offers",
+    secondaryBannerTitleAr: "وجبتك تصل ساخنة لباب بيتك",
+    secondaryBannerSubtitleAr: "اطلب الآن وتابع تجهيز طلبك خطوةً بخطوة لحظياً",
   },
   api: {
     defaultBffBasePath: "/api/sim",
@@ -48,10 +55,10 @@ export const PARTNER_A_CONFIG: PartnerBrandConfig = {
     supportsReconciliationPull: true,
   },
   statusLabelsAr: {
-    ORDER_CREATED: "تم استلام الطلب",
-    STORE_ACCEPTED: "قبِل المطعم الطلب",
+    ORDER_CREATED: "تم استلام طلبك",
+    STORE_ACCEPTED: "قبل المطعم طلبك",
     KITCHEN_PREPARING: "قيد التحضير في المطبخ",
-    READY_FOR_COURIER: "جاهز لاستلام المندوب",
+    READY_FOR_COURIER: "جاهز للاستلام",
     COURIER_PICKED_UP: "في الطريق إليك",
     DELIVERED_TO_CUSTOMER: "تم التوصيل",
     ORDER_CANCELLED: "تم إلغاء الطلب",

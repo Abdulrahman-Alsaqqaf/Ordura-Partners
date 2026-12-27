@@ -52,6 +52,16 @@ export interface PartnerRestaurant {
   readonly tenantId: string;
   readonly nameAr: string;
   readonly cuisineAr: string;
+  readonly descriptionAr?: string;
+  readonly coverImage?: string;
+  readonly logoImage?: string;
+  readonly cityAr?: string;
+  readonly areaAr?: string;
+  readonly ratingDemo?: number;
+  readonly ratingCountDemo?: number;
+  readonly isOpen?: boolean;
+  readonly isDemoUnofficial?: boolean;
+  readonly promoTagAr?: string | null;
   readonly deliveryFeeMinor: number; // 1000 minor units = 1.000 YER (exact NUMERIC(14,3))
   readonly estimatedMinutes: number;
   readonly branches: readonly PartnerBranchStore[];
@@ -61,6 +71,7 @@ export interface MenuModifierOption {
   readonly id: string;
   readonly nameAr: string;
   readonly priceDeltaMinor: number;
+  readonly group?: "size" | "extra";
 }
 
 export interface PartnerCatalogItem {
@@ -71,6 +82,8 @@ export interface PartnerCatalogItem {
   readonly nameAr: string;
   readonly descriptionAr: string | null;
   readonly categoryAr: string;
+  readonly imageUrl?: string | null;
+  readonly isPopular?: boolean;
   readonly basePriceMinor: number;
   /** Optional channel-specific override price in minor units (1000 = 1.000 YER). */
   readonly channelPriceMinor: number | null;
@@ -157,6 +170,51 @@ export interface WebhookDeliveryLogEntry {
   readonly updatedAtIso: string;
 }
 
+export interface PartnerCustomerDTO {
+  readonly customerId: string;
+  readonly brand: PartnerBrandKey;
+  readonly fullName: string;
+  readonly phone: string;
+  readonly deliveryAddress: string;
+  readonly createdAtIso: string;
+}
+
+export interface PartnerAuthResponse {
+  readonly customer: PartnerCustomerDTO;
+  readonly sessionToken: string;
+  readonly expiresAtIso: string;
+}
+
+export interface PartnerAddressDTO {
+  readonly addressId: string;
+  readonly brand: PartnerBrandKey;
+  readonly customerId: string;
+  readonly label: string;
+  readonly city: string;
+  readonly area: string;
+  readonly streetAddress: string;
+  readonly landmark: string;
+  readonly isDefault: boolean;
+  readonly createdAtIso: string;
+}
+
+export interface OrduraOrderStatusSyncPayload {
+  readonly idempotencyKey: string;
+  readonly externalOrderId: string;
+  readonly orduraOrderId: string;
+  readonly operationalStatus:
+    | "PENDING_RESTAURANT"
+    | "ACCEPTED"
+    | "PREPARING"
+    | "READY_FOR_PICKUP"
+    | "HANDED_TO_COURIER"
+    | "REJECTED"
+    | "CANCELLED_EXCEPTION";
+  readonly version: number;
+  readonly reason?: string | null;
+  readonly occurredAtIso: string;
+}
+
 export interface PartnerOrderRecord {
   readonly orderRef: string;
   readonly brand: PartnerBrandKey;
@@ -165,6 +223,13 @@ export interface PartnerOrderRecord {
   readonly branchId: string;
   readonly branchNameAr: string;
   readonly externalStoreId: string;
+  readonly customerId?: string | null;
+  readonly customerName?: string | null;
+  readonly customerPhone?: string | null;
+  readonly deliveryAddress?: string | null;
+  readonly notes?: string | null;
+  readonly orduraOperationalStatus?: string | null;
+  readonly orduraRejectReason?: string | null;
   readonly clientRequestId: string;
   readonly revisionSeq: number;
   readonly status: CanonicalOrderStatus;
@@ -194,6 +259,11 @@ export interface InboundSyncAuditEntry {
   readonly syncVersion: number;
   readonly outcome: "APPLIED" | "DUPLICATE_IGNORED" | "STALE_VERSION_IGNORED";
   readonly summaryAr: string;
+}
+
+export interface RestaurantSyncPayload {
+  readonly idempotencyKey: string;
+  readonly restaurant: PartnerRestaurant;
 }
 
 export interface CatalogSyncPayload {

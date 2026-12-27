@@ -1,23 +1,27 @@
-/* Partner A: وصّلي التجريبي (Wasli Demo) — Warm Emerald & Coral */
+/* Partner A: وصّلي التجريبي (Wasli Demo) — Vibrant Orange & White */
 .brand-partner-a {
-  --p-canvas: #f5faf7;
+  --p-canvas: #fffaf5;
   --p-surface: #ffffff;
-  --p-surface-subtle: #eaf4ee;
-  --p-border: #cde2d5;
-  --p-header-bg: #064e3b;
+  --p-surface-subtle: #fff3e6;
+  --p-border: #fed7aa;
+  --p-header-bg: #ea580c;
   --p-header-text: #ffffff;
-  --p-header-muted: #a7f3d0;
-  --p-primary: #047857;
-  --p-primary-hover: #065f46;
-  --p-primary-soft: #d1fae5;
-  --p-primary-ink: #065f46;
-  --p-promo-bg: #fff1f2;
-  --p-promo-border: #fda4af;
-  --p-promo-badge: #be123c;
-  --p-promo-text: #9f1239;
-  --p-text-primary: #10241c;
-  --p-text-secondary: #3f5a4f;
-  --p-disclaimer-bg: #fef3c7;
-  --p-disclaimer-border: #f59e0b;
-  --p-disclaimer-text: #78350f;
+  --p-header-muted: #ffedd5;
+  --p-primary: #ea580c;
+  --p-action: #bd420b;
+  --p-primary-hover: #c2410c;
+  --p-action-hover: #9a3412;
+  --p-primary-soft: #ffedd5;
+  --p-primary-ink: #9a3412;
+  --p-promo-bg: #fff7ed;
+  --p-promo-border: #fdba74;
+  --p-promo-badge: #dc2626;
+  --p-promo-text: #9a3412;
+  --p-text-primary: #1f140d;
+  --p-text-secondary: #6b4c39;
+  --p-disclaimer-bg: #fef9c3;
+  --p-disclaimer-border: #facc15;
+  --p-disclaimer-text: #713f12;
+  --p-banner-from: #8c300e;
+  --p-banner-to: #ad3909;
 }

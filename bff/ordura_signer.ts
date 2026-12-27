@@ -116,6 +116,8 @@ export class DevAuthV1WebhookSigner implements WebhookSigner {
     };
     if (params.method === "POST") {
       headers["Content-Type"] = "application/json";
+      headers["Idempotency-Key"] = params.deliveryId;
+      headers["X-Correlation-ID"] = params.deliveryId;
     }
     return headers;
   }

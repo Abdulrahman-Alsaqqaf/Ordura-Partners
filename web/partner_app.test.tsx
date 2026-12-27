@@ -1,85 +1,135 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { SHARED_ORDURA_IDS } from "../shared/seed_catalog";
 import { LocalBrowserPartnerApiClient } from "./api/partner_api_client";
 import { PartnerApp } from "./app";
 
-describe("Partner Apps Shared Codebase UI — Brand Separation, Ordering & WS-3 Targeted Promo Sync", () => {
-  it("renders Partner A and Partner B with distinct brand identities, simulation disclaimers, and Yemeni menus from one codebase", async () => {
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
+async function openPrimaryRestaurant(user: ReturnType<typeof userEvent.setup>) {
+  const card = await screen.findByTestId(`restaurant-card-${SHARED_ORDURA_IDS.tenantRaydan}`);
+  await user.click(card);
+  return screen.findByTestId("menu-item-SKU-BRG-001");
+}
+
+describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses & Isolation", () => {
+  it("renders Wassily with zero Demo/technical labels, 8 virtual Yemeni restaurants, search and city filters", async () => {
     const user = userEvent.setup();
     const client = new LocalBrowserPartnerApiClient();
 
-    render(<PartnerApp client={client} initialBrand="partner_a" allowBrandSwitch />);
+    render(<PartnerApp client={client} initialBrand="partner_a" />);
 
-    expect(await screen.findByRole("heading", { name: "وصّلي التجريبي" })).toBeInTheDocument();
-    expect(screen.getByText(/لا يمثل شركة توصيل تجارية قائمة/)).toBeInTheDocument();
-    expect(screen.getByText("برمة لحم بلدي")).toBeInTheDocument();
-    expect(screen.getByTestId("effective-price-SKU-BRG-001")).toHaveTextContent("5,500 ر.ي");
+    expect(await screen.findByText("المطاعم المتاحة (8)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "وصّلي" })).toBeInTheDocument();
+    expect(screen.queryByText(/تجريبي/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Demo/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/mock_partner_a/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/عمليات الشريك/)).not.toBeInTheDocument();
+    expect(screen.getByText("مطابخ دار حضرموت")).toBeInTheDocument();
+    expect(screen.getByText("مطعم مأرب الأصيل")).toBeInTheDocument();
+    expect(screen.getByText("شعلة برجر")).toBeInTheDocument();
+    expect(screen.getByText("فرن سما الإيطالي")).toBeInTheDocument();
 
-    // Switch brand to Partner B
-    await user.click(screen.getByRole("button", { name: /سفرة عدن التجريبي/ }));
-    expect(await screen.findByRole("heading", { name: "سفرة عدن التجريبي" })).toBeInTheDocument();
-    expect(screen.getByText("mock_partner_b")).toBeInTheDocument();
+    const searchInput = screen.getByPlaceholderText(/ابحث عن مطعم أو وجبة/);
+    await user.type(searchInput, "بيتزا مارجريتا");
+    expect(await screen.findByText("بيتزا مارجريتا كلاسيك")).toBeInTheDocument();
+    await user.clear(searchInput);
+
+    const locBtns = screen.getAllByRole("button", { name: /كل المدن · كل المناطق/ });
+    await user.click(locBtns[0]!);
+    const locDialog = await screen.findByRole("dialog", { name: "اختيار المدينة والمنطقة" });
+    await user.click(within(locDialog).getByRole("button", { name: "المكلا" }));
+    await user.click(within(locDialog).getByRole("button", { name: "تأكيد الموقع" }));
+    expect(await screen.findByText("المطاعم المتاحة (1)")).toBeInTheDocument();
+    expect(screen.getByText("واحة القصر للحلويات")).toBeInTheDocument();
   });
 
-  it("completes cart -> checkout -> 7-status progression and IDM-5 duplicate test", async () => {
+  it("renders Luqmah (Partner B) cleanly without Sufrah Aden or Demo terminology", async () => {
+    const client = new LocalBrowserPartnerApiClient();
+    render(<PartnerApp client={client} initialBrand="partner_b" />);
+    expect(await screen.findByText("المطاعم المتاحة (8)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "لقمة" })).toBeInTheDocument();
+    expect(screen.queryByText(/سفرة عدن/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/تجريبي/)).not.toBeInTheDocument();
+  });
+
+  it("persists cart across reopen, supports item modifiers, and submits clean customer order without developer controls", async () => {
     const user = userEvent.setup();
     const client = new LocalBrowserPartnerApiClient();
 
-    render(<PartnerApp client={client} initialBrand="partner_a" allowBrandSwitch={false} />);
+    const { unmount } = render(<PartnerApp client={client} initialBrand="partner_a" />);
+    const burmahCard = await openPrimaryRestaurant(user);
+    await user.click(within(burmahCard).getByRole("button", { name: /^برمة لحم بلدي/ }));
+    const modal = await screen.findByRole("dialog", { name: "تفاصيل برمة لحم بلدي" });
+    await user.click(within(modal).getByText("خبز ملوج إضافي"));
+    await user.click(within(modal).getByRole("button", { name: /أضف إلى السلة · 6,100 ر.ي/ }));
+    unmount();
 
-    const burmahCard = await screen.findByTestId("menu-item-SKU-BRG-001");
-    await user.click(within(burmahCard).getByRole("button", { name: /إضافة للسلة/ }));
-
+    // Reopen app: cart MUST still be restored with 1 item!
+    render(<PartnerApp client={client} initialBrand="partner_a" />);
+    expect(await screen.findByRole("button", { name: "فتح سلة المشتريات" })).toHaveTextContent("السلة (1)");
     await user.click(screen.getByRole("button", { name: "فتح سلة المشتريات" }));
-    expect(screen.getByTestId("cart-grand-total")).toHaveTextContent("6,300 ر.ي"); // 5,500 + 800 delivery
+    expect(screen.getByTestId("cart-grand-total")).toHaveTextContent("6,900 ر.ي");
 
+    await user.type(
+      screen.getByPlaceholderText(/المدينة — المنطقة — اسم الشارع/),
+      "عدن — كريتر — شارع الملكة أروى",
+    );
     await user.click(screen.getByRole("button", { name: /تأكيد وإرسال الطلب/ }));
 
-    // Automatically navigates to Order Tracker with WSL order ref
     expect(await screen.findByRole("heading", { name: "WSL-2026-1001" })).toBeInTheDocument();
-    const orderCard = screen.getByTestId("order-card-WSL-2026-1001");
-
-    // Advance status NEW -> PENDING_CONFIRMATION
-    await user.click(within(orderCard).getByRole("button", { name: /PENDING_CONFIRMATION/ }));
-    expect(await within(orderCard).findByText(/STORE_ACCEPTED/)).toBeInTheDocument();
-
-    // Trigger IDM-5 duplicate delivery test
-    await user.click(within(orderCard).getByRole("button", { name: /اختبار تكرار IDM-5/ }));
-    expect(await within(orderCard).findByText(/مكرر IDM-5/)).toBeInTheDocument();
+    expect(screen.queryByText(/IDM-5/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ORDER_UPSERT/)).not.toBeInTheDocument();
   });
 
-  it("proves mandatory WS-3 rule: Partner A-only 20% promo discounts Partner A to 4,400 YER while Partner B keeps 5,500 YER, then reverts on expiry", async () => {
+  it("supports customer registration, saved addresses CRUD, and session persistence per brand", async () => {
     const user = userEvent.setup();
     const client = new LocalBrowserPartnerApiClient();
 
-    render(<PartnerApp client={client} initialBrand="partner_a" allowBrandSwitch />);
-    await screen.findByTestId("menu-item-SKU-BRG-001");
+    render(<PartnerApp client={client} initialBrand="partner_a" />);
+    await screen.findByRole("heading", { name: "وصّلي" });
 
-    // Open Partner Ops tab and push Partner A-only 20% promo
-    await user.click(screen.getByRole("button", { name: /عمليات الشريك والمزامنة/ }));
-    await user.click(screen.getByRole("button", { name: /تفعيل عرض 20% على البرمة لـ Partner A فقط/ }));
+    await user.click(screen.getByRole("button", { name: /تسجيل الدخول/ }));
+    await user.click(screen.getByRole("button", { name: /حساب جديد/ }));
+    await user.type(screen.getByLabelText("الاسم الكامل"), "سالم المأربي");
+    await user.type(screen.getByLabelText("رقم الجوال"), "771234567");
+    await user.type(screen.getByLabelText("عنوان التوصيل الافتراضي"), "صنعاء — شارع تعز");
+    await user.type(screen.getByLabelText("كلمة المرور"), "Passw0rd!2026");
+    await user.click(screen.getByRole("button", { name: /إنشاء الحساب والمتابعة/ }));
 
-    // Return to Partner A menu: price must be 4,400 YER with original 5,500 YER struck through
-    await user.click(screen.getByRole("button", { name: /المطاعم والقائمة/ }));
-    expect(await screen.findByTestId("effective-price-SKU-BRG-001")).toHaveTextContent("4,400 ر.ي");
-    expect(screen.getByTestId("original-price-SKU-BRG-001")).toHaveTextContent("5,500 ر.ي");
+    expect(await screen.findByText("سالم المأربي")).toBeInTheDocument();
 
-    // Switch to Partner B: price MUST remain normal 5,500 YER with NO promo
-    await user.click(screen.getByRole("button", { name: /سفرة عدن التجريبي/ }));
-    expect(await screen.findByRole("heading", { name: "سفرة عدن التجريبي" })).toBeInTheDocument();
-    expect(screen.getByTestId("effective-price-SKU-BRG-001")).toHaveTextContent("5,500 ر.ي");
-    expect(screen.queryByTestId("original-price-SKU-BRG-001")).not.toBeInTheDocument();
+    // Open Profile -> add saved address
+    await user.click(screen.getByRole("button", { name: /حسابي والعناوين/ }));
+    await user.click(screen.getByRole("button", { name: /إضافة عنوان/ }));
+    await user.type(screen.getByPlaceholderText(/شارع الملكة أروى/), "عمارة السلام شقة 4");
+    await user.click(screen.getByRole("button", { name: "حفظ العنوان" }));
+    expect(await screen.findByText(/عمارة السلام شقة 4/)).toBeInTheDocument();
+  });
 
-    // Switch back to Partner A and expire the promo -> returns to normal 5,500 YER
-    await user.click(screen.getByRole("button", { name: /وصّلي التجريبي/ }));
-    await screen.findByRole("heading", { name: "وصّلي التجريبي" });
-    await user.click(screen.getByRole("button", { name: /عمليات الشريك والمزامنة/ }));
-    await user.click(
-      screen.getByRole("button", { name: /إنهاء عرض Partner A واستعادة السعر الطبيعي/ }),
-    );
-    await user.click(screen.getByRole("button", { name: /المطاعم والقائمة/ }));
-    expect(await screen.findByTestId("effective-price-SKU-BRG-001")).toHaveTextContent("5,500 ر.ي");
-    expect(screen.queryByTestId("original-price-SKU-BRG-001")).not.toBeInTheDocument();
+  it("blocks checkout cleanly when offline and warns customer without faking an order", async () => {
+    const user = userEvent.setup();
+    const client = new LocalBrowserPartnerApiClient();
+    const onlineSpy = Object.defineProperty(window.navigator, "onLine", {
+      configurable: true,
+      get: () => false,
+    });
+    try {
+      render(<PartnerApp client={client} initialBrand="partner_a" />);
+      expect(await screen.findByText(/أنت غير متصل بالإنترنت/)).toBeInTheDocument();
+      const burmahCard = await openPrimaryRestaurant(user);
+      await user.click(within(burmahCard).getByRole("button", { name: /إضافة للسلة: برمة لحم بلدي/ }));
+      await user.click(screen.getByRole("button", { name: "فتح سلة المشتريات" }));
+      expect(screen.getByRole("button", { name: /بانتظار عودة الاتصال بالإنترنت/ })).toBeDisabled();
+    } finally {
+      Object.defineProperty(window.navigator, "onLine", {
+        configurable: true,
+        get: () => true,
+      });
+      void onlineSpy;
+    }
   });
 });
