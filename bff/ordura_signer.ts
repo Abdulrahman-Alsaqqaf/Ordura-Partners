@@ -122,3 +122,42 @@ export class DevAuthV1WebhookSigner implements WebhookSigner {
     return headers;
   }
 }
+
+export const PRODUCTION_AUTH_PROTOCOL_VERSION = "ORDURA-WEBHOOK-v1";
+
+export class ProductionWebhookSigner implements WebhookSigner {
+  readonly protocolName = PRODUCTION_AUTH_PROTOCOL_VERSION;
+  readonly #keyId: string;
+  readonly #key: Buffer;
+
+  constructor(keyId: string, secretHex: string) {
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(keyId) || !/^[a-f0-9]{64}$/.test(secretHex)) {
+      throw new Error("Invalid OD-07 signing credential.");
+    }
+    this.#keyId = keyId;
+    this.#key = Buffer.from(secretHex, "hex");
+  }
+
+  sign_headers(params: SignWebhookRequestParams): Record<string, string> {
+    const timestamp = String(params.timestampSeconds);
+    if (!Number.isSafeInteger(params.timestampSeconds) || params.timestampSeconds <= 0 ||
+        !/^[A-Za-z0-9_.:-]{1,128}$/.test(params.deliveryId) ||
+        !/^\/[!-~]+$/.test(params.requestTarget) ||
+        (params.method === "GET" && params.rawBody.length !== 0)) {
+      throw new Error("Invalid OD-07 request metadata.");
+    }
+    const framed = encode_length_prefixed_parts([
+      ...[this.protocolName, this.#keyId, params.method, params.requestTarget, timestamp, params.deliveryId]
+        .map((value) => Buffer.from(value, "ascii")),
+      params.rawBody,
+    ]);
+    return {
+      "X-Ordura-Key-Id": this.#keyId,
+      [HEADER_TIMESTAMP]: timestamp,
+      [HEADER_DELIVERY_ID]: params.deliveryId,
+      [HEADER_SIGNATURE]: createHmac("sha256", this.#key).update(framed).digest("hex"),
+      "X-Correlation-ID": params.deliveryId,
+      ...(params.method === "POST" ? { "Content-Type": "application/json" } : {}),
+    };
+  }
+}

@@ -13,12 +13,14 @@ import {
   build_dev_auth_signing_input,
   compute_dev_auth_signature,
   DevAuthV1WebhookSigner,
+  ProductionWebhookSigner,
   HEADER_DELIVERY_ID,
   HEADER_DEV_SENDER,
   HEADER_SIGNATURE,
   HEADER_TIMESTAMP,
 } from "./ordura_signer";
 import {
+  HttpOrduraDeliveryTransport,
   PartnerSimulatorStore,
   type OutboundDeliveryTransport,
 } from "./partner_sim_store";
@@ -502,4 +504,28 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
     },
   );
 
+});
+
+it("signs OD-07 receipts and fails closed for restaurants without a signing key", async () => {
+  const secret = "a5".repeat(32);
+  const signer = new ProductionWebhookSigner("example-wassali", secret);
+  const requestTarget = "/api/v1/ingest/events/11111111-1111-1111-1111-111111111111";
+  const method = "GET";
+  const deliveryId = "receipt-check";
+  const timestampSeconds = 1766570000;
+  const headers = signer.sign_headers({ method, requestTarget, deliveryId, timestampSeconds, rawBody: Buffer.alloc(0) });
+  const framed = [signer.protocolName, "example-wassali", method, requestTarget, String(timestampSeconds), deliveryId, ""]
+    .map((part) => Buffer.byteLength(part) + ":" + part + "\n").join("");
+  expect(headers["X-Ordura-Signature"]).toBe(createHmac("sha256", Buffer.from(secret, "hex")).update(framed).digest("hex"));
+  expect(headers["X-Ordura-Dev-Sender"]).toBeUndefined();
+  const fetchImpl = vi.fn<typeof fetch>();
+  const transport = new HttpOrduraDeliveryTransport({
+    baseUrl: "https://ordura.example", signers: {}, mode: "live", fetchImpl,
+    signersByTenant: { "restaurant-one": { partner_a: signer } },
+  });
+  const receipt = await transport.fetch_receipt({
+    brand: "partner_a", tenantId: "restaurant-two", rawEventId: "11111111-1111-1111-1111-111111111111",
+  });
+  expect(receipt.ok).toBe(false);
+  expect(fetchImpl).not.toHaveBeenCalled();
 });

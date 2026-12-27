@@ -1,0 +1,46 @@
+services:
+  - type: web
+    name: ordura-partners-bff
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile.bff
+    dockerContext: .
+    healthCheckPath: /api/sim/health
+    envVars:
+      - key: PARTNER_BFF_HOST
+        value: 0.0.0.0
+      - key: PARTNER_BFF_MODE
+        value: live
+      - key: ORDURA_API_BASE_URL
+        value: https://ordura-api.onrender.com
+      - key: PARTNER_WEBHOOK_AUTH_PROTOCOL
+        value: od07
+      - key: PARTNER_REQUIRE_PERSISTENT_DB
+        value: "true"
+      - key: PARTNER_DISABLE_DEMO_SEED
+        value: "true"
+      - key: PARTNER_AUTO_MIGRATE
+        value: "false"
+      - key: PARTNER_DB_POOL_MAX
+        value: "2"
+      - key: PARTNER_DB_SSL
+        value: "true"
+      - key: PARTNER_ALLOWED_ORIGINS
+        value: "https://ordura-wassali.vercel.app,https://ordura-luqma.vercel.app"
+      - key: PARTNER_A_DATABASE_URL
+        sync: false
+      - key: PARTNER_B_DATABASE_URL
+        sync: false
+      - key: PARTNER_A_OD07_CREDENTIALS_JSON
+        sync: false
+      - key: PARTNER_B_OD07_CREDENTIALS_JSON
+        sync: false
+      - key: PARTNER_A_SYNC_TOKEN
+        sync: false
+      - key: PARTNER_B_SYNC_TOKEN
+        sync: false
+      - key: PARTNER_A_OPERATIONS_TOKEN
+        sync: false
+      - key: PARTNER_B_OPERATIONS_TOKEN
+        sync: false

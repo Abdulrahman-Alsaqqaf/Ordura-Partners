@@ -25,7 +25,7 @@ import {
   type PartnerBffStore,
   type RegisterCustomerInput,
 } from "./partner_store_types.ts";
-import { DevAuthV1WebhookSigner, type WebhookSigner } from "./ordura_signer.ts";
+import { DevAuthV1WebhookSigner, ProductionWebhookSigner, type WebhookSigner } from "./ordura_signer.ts";
 
 /**
  * Native Node.js 24 Partner BFF Server (`bff/server.ts`, updated in S7).
@@ -210,6 +210,18 @@ export function create_partner_sim_server(options?: {
 }) {
   const store: PartnerBffStore = options?.store ?? build_default_store_from_env().store;
   const syncSharedToken = options?.syncSharedToken ?? process.env.PARTNER_SYNC_SHARED_TOKEN;
+  const productionAuth = process.env.PARTNER_WEBHOOK_AUTH_PROTOCOL === "od07";
+  const syncTokens = {
+    partner_a: productionAuth ? process.env.PARTNER_A_SYNC_TOKEN : syncSharedToken,
+    partner_b: productionAuth ? process.env.PARTNER_B_SYNC_TOKEN : syncSharedToken,
+  };
+  if (productionAuth && (
+    is_placeholder(syncTokens.partner_a) || is_placeholder(syncTokens.partner_b) ||
+    syncTokens.partner_a!.trim().length < 32 || syncTokens.partner_b!.trim().length < 32 ||
+    syncTokens.partner_a!.trim() === syncTokens.partner_b!.trim()
+  )) {
+    throw new Error("OD-07 requires independent partner sync tokens.");
+  }
   const operationsTokens = options?.operationsTokens ?? {
     partner_a: process.env.PARTNER_A_OPERATIONS_TOKEN,
     partner_b: process.env.PARTNER_B_OPERATIONS_TOKEN,
@@ -277,7 +289,7 @@ export function create_partner_sim_server(options?: {
       const subPath = brandMatch[2] ?? "/";
       const operationsToken = operationsTokens[brand];
       const otherBrand = brand === "partner_a" ? "partner_b" : "partner_a";
-      const isOperator = operationsToken?.trim() !== syncSharedToken?.trim()
+      const isOperator = !Object.values(syncTokens).some((token) => token?.trim() === operationsToken?.trim())
         && operationsToken?.trim() !== operationsTokens[otherBrand]?.trim()
         && matches_service_token(req.headers["x-partner-operations-token"], operationsToken);
 
@@ -571,7 +583,7 @@ export function create_partner_sim_server(options?: {
           const correlation = req.headers["x-correlation-id"];
           if (typeof correlation === "string") res.setHeader("X-Correlation-ID", correlation);
         }
-        if (!matches_service_token(req.headers["x-partner-sync-token"], syncSharedToken)) {
+        if (!matches_service_token(req.headers["x-partner-sync-token"], syncTokens[brand])) {
           if (contractSync) throw new PartnerStoreError("UNAUTHORIZED_SYNC_TOKEN", 401, "Invalid sync token.");
           send_json(req, res, 401, { error: "UNAUTHORIZED_SYNC_TOKEN" }, allowedOrigins);
           return;
@@ -768,8 +780,51 @@ function resolve_bff_mode_from_env(): PartnerBffMode {
   return process.env.ORDURA_API_BASE_URL?.trim() ? "live" : "demo";
 }
 
+function build_production_transport(baseUrl: string, mode: PartnerBffMode) {
+  const url = baseUrl ? new URL(baseUrl) : null;
+  if (mode !== "live" || !url || url.protocol !== "https:" ||
+      url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("OD-07 requires live mode and an HTTPS ORDURA API origin.");
+  }
+  const signersByTenant: Record<string, Partial<Record<PartnerBrandKey, WebhookSigner>>> = Object.create(null);
+  const seenKeys = new Set<string>();
+  const seenSecrets = new Set<string>();
+  for (const [brand, envKey] of [
+    ["partner_a", "PARTNER_A_OD07_CREDENTIALS_JSON"],
+    ["partner_b", "PARTNER_B_OD07_CREDENTIALS_JSON"],
+  ] as const) {
+    const raw = process.env[envKey];
+    let parsed: Record<string, { key_id: string; secret: string }>;
+    try {
+      parsed = JSON.parse(raw ?? "");
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !Object.keys(parsed).length) {
+        throw new Error();
+      }
+    } catch {
+      throw new Error("Missing or invalid OD-07 restaurant credential configuration for " + brand + ".");
+    }
+    for (const [tenantId, binding] of Object.entries(parsed)) {
+      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(tenantId) ||
+          !binding || typeof binding.key_id !== "string" || typeof binding.secret !== "string" ||
+          seenKeys.has(binding.key_id) || seenSecrets.has(binding.secret)) {
+        throw new Error("Invalid or reused OD-07 restaurant credential for " + brand + ".");
+      }
+      (signersByTenant[tenantId] ??= {})[brand] = new ProductionWebhookSigner(binding.key_id, binding.secret);
+      seenKeys.add(binding.key_id);
+      seenSecrets.add(binding.secret);
+    }
+  }
+  return {
+    transport: new HttpOrduraDeliveryTransport({ baseUrl, signers: {}, signersByTenant, mode }),
+    configuredSigners: { partner_a: true, partner_b: true },
+  };
+}
+
 function build_transport_from_env(mode: PartnerBffMode) {
   const baseUrl = (process.env.ORDURA_API_BASE_URL ?? "").trim();
+  const protocol = process.env.PARTNER_WEBHOOK_AUTH_PROTOCOL ?? "dev";
+  if (protocol === "od07") return build_production_transport(baseUrl, mode);
+  if (protocol !== "dev") throw new Error("Unknown partner webhook auth protocol.");
   const signers: Partial<Record<PartnerBrandKey, WebhookSigner>> = {};
 
   const aSender = process.env.PARTNER_A_SENDER_ID?.trim();
@@ -867,7 +922,8 @@ function build_default_store_from_env(): {
     };
   }
 
-  if (process.env.PARTNER_REQUIRE_PERSISTENT_DB?.trim().toLowerCase() === "true") {
+  if (process.env.PARTNER_WEBHOOK_AUTH_PROTOCOL === "od07" ||
+      process.env.PARTNER_REQUIRE_PERSISTENT_DB?.trim().toLowerCase() === "true") {
     throw new Error("PARTNER_REQUIRE_PERSISTENT_DB=true requires PARTNER_A_DATABASE_URL and PARTNER_B_DATABASE_URL.");
   }
 
@@ -888,7 +944,7 @@ const isDirectEntry =
 
 if (isDirectEntry) {
   const host = process.env.PARTNER_BFF_HOST?.trim() || "127.0.0.1";
-  const port = Number.parseInt(process.env.PARTNER_BFF_PORT ?? "8100", 10);
+  const port = Number.parseInt(process.env.PARTNER_BFF_PORT ?? process.env.PORT ?? "8100", 10);
   const start = async () => {
     const { store, pools } = build_default_store_from_env();
     const autoMigrate = process.env.PARTNER_AUTO_MIGRATE?.trim().toLowerCase() === "true";
