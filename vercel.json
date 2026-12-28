@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/api/sim/:path*",
+      "destination": "https://ordura-partners-bff.onrender.com/api/sim/:path*"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/api/sim/:path*",
+      "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }]
+    }
+  ]
+}
