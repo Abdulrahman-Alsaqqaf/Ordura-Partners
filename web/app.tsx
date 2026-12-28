@@ -698,7 +698,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
 
       {client?.mode === "bff" && (
         <p className="mx-auto max-w-6xl px-4 py-2 text-sm font-semibold" role="status">
-          اختبار متصل · طلبات مطعم الاختبار تصل إلى الكاشير دون توصيل فعلي أو تحصيل أموال.
+          تجربة متصلة · تصل الطلبات إلى كاشير تجريبي لكل مطعم، دون توصيل فعلي أو تحصيل أموال.
         </p>
       )}
       {import.meta.env.PROD && client?.mode === "local" && (
