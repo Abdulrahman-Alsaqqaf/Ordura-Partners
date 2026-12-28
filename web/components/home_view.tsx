@@ -1,10 +1,14 @@
-import { ArrowLeft, Clock, MapPin, Search, Sparkles, Star, Tag } from "lucide-react";
+import { ArrowLeft, Clock, MapPin, Search, Star, Tag } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { PartnerBrandConfig } from "../../shared/brands";
 import type { PartnerCatalogItem, PartnerPromotion, PartnerRestaurant } from "../../shared/models";
 import { format_yer_display, resolve_effective_item_pricing } from "../../shared/pricing";
 import { QUICK_FOOD_CATEGORIES } from "../../shared/seed_catalog";
 import { ALL_SERVICE_DISTRICTS, SERVICE_CITY } from "../../shared/service_area";
+
+function searchText(text: string) {
+  return text.trim().toLowerCase().replace(/[ـً-ٟ]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي");
+}
 
 interface HomeViewProps {
   readonly brand: PartnerBrandConfig;
@@ -67,7 +71,7 @@ export function HomeView({
   }, [restaurants, catalogs, promotions]);
 
   const filteredRestaurants = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchText(searchQuery);
     let list = restaurants.filter((r) => {
       if (selectedArea !== ALL_SERVICE_DISTRICTS &&
           !r.branches.some((branch) => branch.districtAr === selectedArea)) {
@@ -83,11 +87,11 @@ export function HomeView({
         return true;
       }
       const inRest =
-        r.nameAr.toLowerCase().includes(q) ||
-        r.cuisineAr.toLowerCase().includes(q) ||
-        (r.areaAr ?? "").toLowerCase().includes(q);
+        searchText(r.nameAr).includes(q) ||
+        searchText(r.cuisineAr).includes(q) ||
+        searchText(r.areaAr ?? "").includes(q);
       const inItems = (catalogs[r.tenantId] ?? []).some((i) =>
-        i.nameAr.toLowerCase().includes(q),
+        i.isPublished && (searchText(i.nameAr).includes(q) || searchText(i.descriptionAr ?? "").includes(q)),
       );
       return inRest || inItems;
     });
@@ -101,19 +105,19 @@ export function HomeView({
   }, [restaurants, catalogs, selectedArea, selectedCategory, sortFilter, searchQuery]);
 
   const matchingDishes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchText(searchQuery);
     if (!q) return [];
     const results: Array<{ restaurant: PartnerRestaurant; item: PartnerCatalogItem }> = [];
-    for (const r of restaurants) {
+    for (const r of filteredRestaurants) {
       for (const it of catalogs[r.tenantId] ?? []) {
         if (!it.isPublished) continue;
-        if (it.nameAr.toLowerCase().includes(q) || (it.descriptionAr ?? "").toLowerCase().includes(q)) {
+        if (searchText(it.nameAr).includes(q) || searchText(it.descriptionAr ?? "").includes(q)) {
           results.push({ restaurant: r, item: it });
         }
       }
     }
     return results.slice(0, 12);
-  }, [searchQuery, restaurants, catalogs]);
+  }, [searchQuery, filteredRestaurants, catalogs]);
 
   const isHeroLarge = brand.layout.restaurantCardVariant === "hero-large";
 
@@ -135,7 +139,6 @@ export function HomeView({
       <div className="relative flex w-[82%] flex-col items-start gap-4 p-5 sm:w-2/3 sm:p-8">
         <div className="max-w-xl space-y-1.5">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-0.5 text-[11px] font-bold backdrop-blur-xs">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{brand.nameAr} · {brand.layout.promoBannerTitleAr}</span>
           </span>
           <h2 className="text-balance text-xl leading-snug font-black sm:text-3xl">
@@ -380,7 +383,7 @@ export function HomeView({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-extrabold">
-            المطاعم المتاحة ({filteredRestaurants.length})
+            المطاعم ({filteredRestaurants.length})
           </h2>
           <p className="text-[11px]" style={{ color: "var(--p-text-secondary)" }}>
             الأسعار بالريال اليمني (ر.ي) وتشمل خيارات الأحجام والإضافات
@@ -455,7 +458,7 @@ export function HomeView({
     <section className="space-y-5" aria-label={initialSearchMode ? "البحث عن مطاعم وأصناف" : "الرئيسية"}>
       {/* Compact Search & Location Bar */}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <div className="partner-surface partner-search flex min-h-12 flex-1 items-center gap-2 rounded-2xl px-3.5 py-2.5 shadow-xs">
+        <div className="partner-surface partner-search focus-within:ring-2 focus-within:ring-current flex min-h-12 flex-1 items-center gap-2 rounded-2xl px-3.5 py-2.5 shadow-xs">
           <Search className="h-4 w-4 shrink-0 opacity-55" aria-hidden="true" />
           <input
             type="search"

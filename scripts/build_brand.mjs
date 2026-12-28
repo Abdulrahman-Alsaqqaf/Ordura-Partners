@@ -20,7 +20,7 @@ const BRAND_META = {
   partner_b: {
     name: "لقمة — طلب وتوصيل الطعام",
     shortName: "لقمة",
-    description: "تطبيق لقمة لطلب وجباتك الطازجة من مطاعم عدن وصنعاء وتعز والمكلا.",
+    description: "تطبيق لقمة لطلب وجباتك الطازجة من مطاعم صنعاء.",
     themeColor: "#059669",
     bgColor: "#f4fbf7",
     iconDir: "luqmah",

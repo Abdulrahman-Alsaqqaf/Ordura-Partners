@@ -22,6 +22,7 @@ import {
   type WebhookDeliveryLogEntry,
 } from "../../shared/models";
 import { compute_cart_totals } from "../../shared/pricing";
+import { create_sanaa_showcase } from "./sanaa_demo";
 import { is_service_city } from "../../shared/service_area";
 import {
   create_seed_catalog,
@@ -203,10 +204,11 @@ export class LocalBrowserPartnerApiClient implements PartnerApiClient {
   }
 
   private init_state(brand: PartnerBrandKey): LocalBrandState {
+    const showcase = import.meta.env.PROD ? create_sanaa_showcase(brand) : null;
     return {
-      restaurants: create_seed_restaurants(brand),
-      catalogByTenant: create_seed_catalog(brand),
-      promotionsByTenant: create_seed_promotions(),
+      restaurants: showcase?.restaurants ?? create_seed_restaurants(brand),
+      catalogByTenant: showcase?.catalogByTenant ?? create_seed_catalog(brand),
+      promotionsByTenant: showcase ? {} : create_seed_promotions(),
       ordersByRef: new Map(),
       orderRefByClientRequestId: new Map(),
       customersByPhone: new Map(),
