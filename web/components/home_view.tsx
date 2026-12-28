@@ -333,7 +333,7 @@ export function HomeView({
         type="button"
         data-testid={`restaurant-card-${restaurant.tenantId}`}
         onClick={() => onOpenRestaurant(restaurant.tenantId)}
-        className="partner-surface group flex items-center gap-3.5 lg:gap-5 lg:p-4 rounded-2xl p-3 text-right shadow-xs transition hover:shadow-md"
+        className="partner-surface group flex w-full min-w-0 items-center gap-3.5 lg:gap-5 lg:p-4 rounded-2xl p-3 text-right shadow-xs transition hover:shadow-md"
       >
         <div className="relative size-24 lg:size-32 shrink-0 overflow-hidden rounded-2xl bg-slate-100">
           <img
@@ -351,7 +351,7 @@ export function HomeView({
 
         <div className="min-w-0 flex-1 space-y-1 lg:space-y-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="truncate text-base font-extrabold">{restaurant.nameAr}</h3>
+            <h3 className="min-w-0 truncate text-base font-extrabold">{restaurant.nameAr}</h3>
             {hasLivePromo && (
               <span className="partner-promo-badge rounded-full px-2 py-0.5 text-[10px] font-bold">
                 عرض خاص

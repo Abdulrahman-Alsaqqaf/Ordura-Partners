@@ -1,7 +1,7 @@
 import { CheckCircle2, Clock, RefreshCw, Truck, XCircle } from "lucide-react";
 import type { PartnerBrandConfig } from "../../shared/brands";
 import {
-  CANONICAL_STATUS_SEQUENCE,
+
   type CanonicalOrderStatus,
   type PartnerOrderRecord,
 } from "../../shared/models";
@@ -16,11 +16,18 @@ interface OrderTrackerProps {
   readonly onCancelOrder: (orderRef: string) => void;
 }
 
+const progress = ["NEW", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
+function customerStage(status: CanonicalOrderStatus) {
+  if (status === "PENDING_CONFIRMATION") return "NEW";
+  if (status === "READY") return "PREPARING";
+  return status;
+}
+
 const CANONICAL_AR_LABELS: Readonly<Record<CanonicalOrderStatus, string>> = {
   NEW: "تم استلام الطلب",
-  PENDING_CONFIRMATION: "قبول المطعم",
+  PENDING_CONFIRMATION: "تم استلام الطلب",
   PREPARING: "قيد التحضير",
-  READY: "جاهز للاستلام",
+  READY: "قيد التحضير",
   OUT_FOR_DELIVERY: "في الطريق إليك",
   DELIVERED: "تم التسليم",
   CANCELLED: "ملغى",
@@ -79,9 +86,8 @@ export function OrderTracker({
           const canCancel =
             isOnline &&
             (order.status === "NEW" || order.status === "PENDING_CONFIRMATION");
-          const currentLabel =
-            brand.statusLabelsAr[order.sourceStatusRaw] ??
-            CANONICAL_AR_LABELS[order.status];
+          const stage = customerStage(order.status);
+          const currentLabel = CANONICAL_AR_LABELS[stage];
 
           return (
             <article
@@ -144,11 +150,11 @@ export function OrderTracker({
               {order.status !== "CANCELLED" && (
                 <ol
                   aria-label="مسار حالات الطلب"
-                  className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
+                  className="grid grid-cols-2 gap-2 sm:grid-cols-4"
                 >
-                  {CANONICAL_STATUS_SEQUENCE.map((step) => {
-                    const reached = order.statusTimeline.some((entry) => entry.status === step);
-                    const isCurrent = order.status === step;
+                  {progress.map((step, index) => {
+                    const reached = progress.findIndex(s => s === stage) >= index;
+                    const isCurrent = stage === step;
                     return (
                       <li
                         key={step}
