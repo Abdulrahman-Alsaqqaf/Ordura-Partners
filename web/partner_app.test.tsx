@@ -33,7 +33,7 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     window.localStorage.setItem("partner_location_partner_a", JSON.stringify({ city: "عدن", area: "كريتر" }));
     render(<PartnerApp client={client} initialBrand="partner_a" />);
 
-    expect(await screen.findByText("المطاعم المتاحة (3)")).toBeInTheDocument();
+    expect(await screen.findByText("المطاعم (3)")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "وصّلي" })).toBeInTheDocument();
     expect(screen.queryByText(/تجريبي/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Demo/i)).not.toBeInTheDocument();
@@ -45,7 +45,7 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     expect(screen.getByText("فرن سما الإيطالي")).toBeInTheDocument();
 
     const searchInput = screen.getByPlaceholderText(/ابحث عن مطعم أو وجبة/);
-    await user.type(searchInput, "بيتزا مارجريتا");
+    await user.type(searchInput, "بِيتـزا مارجريتا");
     expect(await screen.findByText("بيتزا مارجريتا كلاسيك")).toBeInTheDocument();
     await user.clear(searchInput);
 
@@ -55,14 +55,14 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     expect(within(locDialog).queryByRole("button", { name: /عدن|تعز|المكلا|كل المدن/ })).not.toBeInTheDocument();
     await user.click(within(locDialog).getByRole("button", { name: "حي حدة" }));
     await user.click(within(locDialog).getByRole("button", { name: "تأكيد الموقع" }));
-    expect(await screen.findByText("المطاعم المتاحة (1)")).toBeInTheDocument();
+    expect(await screen.findByText("المطاعم (1)")).toBeInTheDocument();
     expect(screen.getByText("مطابخ دار حضرموت")).toBeInTheDocument();
   });
 
   it("renders Luqmah (Partner B) cleanly without Sufrah Aden or Demo terminology", async () => {
     const client = new LocalBrowserPartnerApiClient();
     render(<PartnerApp client={client} initialBrand="partner_b" />);
-    expect(await screen.findByText("المطاعم المتاحة (3)")).toBeInTheDocument();
+    expect(await screen.findByText("المطاعم (3)")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "لقمة" })).toBeInTheDocument();
     expect(screen.queryByText(/سفرة عدن/)).not.toBeInTheDocument();
     expect(screen.queryByText(/تجريبي/)).not.toBeInTheDocument();
