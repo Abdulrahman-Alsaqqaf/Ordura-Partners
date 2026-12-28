@@ -12,6 +12,7 @@ import type {
   WebhookDeliveryLogEntry,
 } from "../shared/models.ts";
 import { compute_cart_totals } from "../shared/pricing.ts";
+import { is_service_city } from "../shared/service_area.ts";
 import {
   create_seed_catalog,
   create_seed_promotions,
@@ -602,6 +603,12 @@ export class PartnerSimulatorStore implements PartnerBffStore {
     const branch = restaurant.branches.find((b) => b.branchId === input.branchId);
     if (!branch || !branch.isActive) {
       throw new Error("الفرع غير نشط أو غير مرتبط حالياً.");
+    }
+    if (!is_service_city(branch.cityAr)) {
+      throw new PartnerStoreError("OUTSIDE_SERVICE_AREA", 422, "التوصيل متاح لفروع صنعاء فقط.");
+    }
+    if (restaurant.isOpen === false) {
+      throw new PartnerStoreError("RESTAURANT_CLOSED", 409, "المطعم مغلق حالياً.");
     }
 
     const nowDate = this.nowFn();

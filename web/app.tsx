@@ -11,6 +11,13 @@ import type {
 import { compute_cart_totals } from "../shared/pricing";
 import { SHARED_ORDURA_IDS } from "../shared/seed_catalog";
 import {
+  ALL_SERVICE_DISTRICTS,
+  get_service_restaurants,
+  is_service_city,
+  SERVICE_CITY,
+  SERVICE_DISTRICTS,
+} from "../shared/service_area";
+import {
   resolve_partner_api_client,
   type PartnerApiClient,
   type PartnerBootstrapPayload,
@@ -102,8 +109,8 @@ function write_session_token(b: PartnerBrandKey, token: string | null): void {
 
 function read_saved_location(b: PartnerBrandKey): { city: string; area: string } {
   const parsed = read_json<{ city?: string; area?: string }>(location_key(b));
-  if (parsed?.city && parsed?.area) return { city: parsed.city, area: parsed.area };
-  return { city: "كل المدن", area: "كل المناطق" };
+  const district = SERVICE_DISTRICTS.find((entry) => entry === parsed?.area);
+  return { city: SERVICE_CITY, area: parsed?.city === SERVICE_CITY && district ? district : ALL_SERVICE_DISTRICTS };
 }
 
 function read_saved_cart(b: PartnerBrandKey): PersistedCartState {
@@ -135,7 +142,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
   const [activeScreen, setActiveScreen] = useState<AppScreenKey>("home");
   const [selectedTenantId, setSelectedTenantId] = useState<string>(initialCart.tenantId);
   const [selectedBranchId, setSelectedBranchId] = useState<string>(initialCart.branchId);
-  const [selectedCity, setSelectedCity] = useState<string>(initialLoc.city);
+  const selectedCity = SERVICE_CITY;
   const [selectedArea, setSelectedArea] = useState<string>(initialLoc.area);
   const [locationOpen, setLocationOpen] = useState(false);
   const [detailItem, setDetailItem] = useState<PartnerCatalogItem | null>(null);
@@ -235,7 +242,8 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
         setAddresses([]);
         return;
       }
-      const list = await activeClient.list_customer_addresses(brandKey, token);
+      const list = (await activeClient.list_customer_addresses(brandKey, token))
+        .filter((address) => is_service_city(address.city));
       setAddresses(list);
       const def = list.find((a) => a.isDefault) ?? list[0];
       if (def) {
@@ -249,12 +257,13 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
   const refreshBootstrap = useCallback(
     async (activeClient: PartnerApiClient) => {
       const payload = await activeClient.bootstrap(brandKey);
-      setData(payload);
+      const restaurants = get_service_restaurants(payload.restaurants);
+      setData({ ...payload, restaurants });
       setBootstrapError(null);
       setSelectedTenantId((prev) =>
-        payload.restaurants.some((r) => r.tenantId === prev)
+        restaurants.some((restaurant) => restaurant.tenantId === prev)
           ? prev
-          : payload.restaurants[0]?.tenantId ?? prev,
+          : restaurants[0]?.tenantId ?? prev,
       );
     },
     [brandKey],
@@ -342,6 +351,12 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
       null,
     [activeRestaurant, selectedBranchId],
   );
+  useEffect(() => {
+    if (!data || cart.length === 0 || activeBranch?.branchId === selectedBranchId) return;
+    setCart([]);
+    pendingReqIdRef.current = null;
+  }, [data, activeBranch, selectedBranchId, cart.length]);
+
   const activeCatalog = useMemo(
     () => (data && activeRestaurant ? data.catalogs[activeRestaurant.tenantId] ?? [] : []),
     [data, activeRestaurant],
@@ -548,6 +563,10 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
 
   const handleSubmitOrder = async () => {
     if (!client || !activeRestaurant || !activeBranch || cart.length === 0) return;
+    if (activeRestaurant.isOpen === false || !activeBranch.isActive || activeBranch.branchId !== selectedBranchId) {
+      setFeedback({ kind: "error", text: "الفرع المحدد غير متاح لاستقبال الطلبات حالياً." });
+      return;
+    }
     if (!isOnline) {
       setFeedback({
         kind: "error",
@@ -729,7 +748,6 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
               restaurants={data.restaurants}
               catalogs={data.catalogs}
               promotions={data.promotions}
-              selectedCity={selectedCity}
               selectedArea={selectedArea}
               initialSearchMode={activeScreen === "search"}
               onOpenRestaurant={handleOpenRestaurant}
@@ -803,12 +821,10 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
 
       <LocationModal
         isOpen={locationOpen}
-        selectedCity={selectedCity}
         selectedArea={selectedArea}
-        onApply={(c, a) => {
-          setSelectedCity(c);
-          setSelectedArea(a);
-          write_json(location_key(brandKey), { city: c, area: a });
+        onApply={(area) => {
+          setSelectedArea(area);
+          write_json(location_key(brandKey), { city: SERVICE_CITY, area });
         }}
         onClose={() => setLocationOpen(false)}
       />
@@ -817,7 +833,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
         item={detailItem}
         promotions={activePromotions}
         branchId={activeBranch?.branchId ?? selectedBranchId}
-        canOrderBranch={Boolean(activeBranch?.isActive)}
+        canOrderBranch={Boolean(activeBranch?.isActive && activeRestaurant?.isOpen !== false)}
         onAdd={(item, mods, qty) => handleAddToCart(item, mods, qty)}
         onClose={() => setDetailItem(null)}
       />

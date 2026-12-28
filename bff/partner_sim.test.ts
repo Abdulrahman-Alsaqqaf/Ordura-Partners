@@ -27,6 +27,16 @@ import {
 import { create_partner_sim_server } from "./server";
 
 describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync", () => {
+  it("rejects a new order from an active branch outside Sanaa", async () => {
+    const store = new PartnerSimulatorStore();
+    await expect(store.create_order("partner_a", {
+      clientRequestId: "outside-sanaa",
+      tenantId: SHARED_ORDURA_IDS.tenantShibam,
+      branchId: SHARED_ORDURA_IDS.branchAdenCrater,
+      selections: [],
+    })).rejects.toMatchObject({ code: "OUTSIDE_SERVICE_AREA" });
+  });
+
   it("computes exact ORDURA-DEV-AUTH-v1 length-prefixed HMAC-SHA256 signatures matching backend intake_service.py", () => {
     const rawBody = Buffer.from('{"hello":"صنعاء"}', "utf-8");
     const signingInput = build_dev_auth_signing_input({

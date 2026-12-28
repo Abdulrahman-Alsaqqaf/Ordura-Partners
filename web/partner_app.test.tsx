@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SHARED_ORDURA_IDS } from "../shared/seed_catalog";
 import { LocalBrowserPartnerApiClient } from "./api/partner_api_client";
 import { PartnerApp } from "./app";
@@ -16,21 +16,32 @@ async function openPrimaryRestaurant(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses & Isolation", () => {
-  it("renders Wassily with zero Demo/technical labels, 8 virtual Yemeni restaurants, search and city filters", async () => {
+  it("limits Wassali to Sanaa restaurants and districts, including after migrating an old city selection", async () => {
     const user = userEvent.setup();
     const client = new LocalBrowserPartnerApiClient();
+    const bootstrap = await client.bootstrap("partner_a");
+    vi.spyOn(client, "bootstrap").mockResolvedValue({
+      ...bootstrap,
+      restaurants: bootstrap.restaurants.map((restaurant) => ({
+        ...restaurant,
+        branches: restaurant.branches.map((branch) =>
+          branch.branchId === SHARED_ORDURA_IDS.branchSanaaHadda ? { ...branch, cityAr: "Sanaa" } : branch,
+        ),
+      })),
+    });
 
+    window.localStorage.setItem("partner_location_partner_a", JSON.stringify({ city: "عدن", area: "كريتر" }));
     render(<PartnerApp client={client} initialBrand="partner_a" />);
 
-    expect(await screen.findByText("المطاعم المتاحة (8)")).toBeInTheDocument();
+    expect(await screen.findByText("المطاعم المتاحة (3)")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "وصّلي" })).toBeInTheDocument();
     expect(screen.queryByText(/تجريبي/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Demo/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/mock_partner_a/)).not.toBeInTheDocument();
     expect(screen.queryByText(/عمليات الشريك/)).not.toBeInTheDocument();
     expect(screen.getByText("مطابخ دار حضرموت")).toBeInTheDocument();
-    expect(screen.getByText("مطعم مأرب الأصيل")).toBeInTheDocument();
-    expect(screen.getByText("شعلة برجر")).toBeInTheDocument();
+    expect(screen.queryByText("مطعم مأرب الأصيل")).not.toBeInTheDocument();
+    expect(screen.queryByText("شعلة برجر")).not.toBeInTheDocument();
     expect(screen.getByText("فرن سما الإيطالي")).toBeInTheDocument();
 
     const searchInput = screen.getByPlaceholderText(/ابحث عن مطعم أو وجبة/);
@@ -38,19 +49,20 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     expect(await screen.findByText("بيتزا مارجريتا كلاسيك")).toBeInTheDocument();
     await user.clear(searchInput);
 
-    const locBtns = screen.getAllByRole("button", { name: /كل المدن · كل المناطق/ });
+    const locBtns = screen.getAllByRole("button", { name: /صنعاء · كل المناطق/ });
     await user.click(locBtns[0]!);
     const locDialog = await screen.findByRole("dialog", { name: "اختيار المدينة والمنطقة" });
-    await user.click(within(locDialog).getByRole("button", { name: "المكلا" }));
+    expect(within(locDialog).queryByRole("button", { name: /عدن|تعز|المكلا|كل المدن/ })).not.toBeInTheDocument();
+    await user.click(within(locDialog).getByRole("button", { name: "حي حدة" }));
     await user.click(within(locDialog).getByRole("button", { name: "تأكيد الموقع" }));
     expect(await screen.findByText("المطاعم المتاحة (1)")).toBeInTheDocument();
-    expect(screen.getByText("واحة القصر للحلويات")).toBeInTheDocument();
+    expect(screen.getByText("مطابخ دار حضرموت")).toBeInTheDocument();
   });
 
   it("renders Luqmah (Partner B) cleanly without Sufrah Aden or Demo terminology", async () => {
     const client = new LocalBrowserPartnerApiClient();
     render(<PartnerApp client={client} initialBrand="partner_b" />);
-    expect(await screen.findByText("المطاعم المتاحة (8)")).toBeInTheDocument();
+    expect(await screen.findByText("المطاعم المتاحة (3)")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "لقمة" })).toBeInTheDocument();
     expect(screen.queryByText(/سفرة عدن/)).not.toBeInTheDocument();
     expect(screen.queryByText(/تجريبي/)).not.toBeInTheDocument();
@@ -76,7 +88,7 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
 
     await user.type(
       screen.getByPlaceholderText(/المدينة — المنطقة — اسم الشارع/),
-      "عدن — كريتر — شارع الملكة أروى",
+      "صنعاء — حي حدة — شارع المطاعم",
     );
     await user.click(screen.getByRole("button", { name: /تأكيد وإرسال الطلب/ }));
 
@@ -105,7 +117,7 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     // Open Profile -> add saved address
     await user.click(screen.getByRole("button", { name: /حسابي والعناوين/ }));
     await user.click(screen.getByRole("button", { name: /إضافة عنوان/ }));
-    await user.type(screen.getByPlaceholderText(/شارع الملكة أروى/), "عمارة السلام شقة 4");
+    await user.type(screen.getByPlaceholderText(/شارع المطاعم/), "عمارة السلام شقة 4");
     await user.click(screen.getByRole("button", { name: "حفظ العنوان" }));
     expect(await screen.findByText(/عمارة السلام شقة 4/)).toBeInTheDocument();
   });

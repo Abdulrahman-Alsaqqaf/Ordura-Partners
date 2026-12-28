@@ -60,7 +60,7 @@ export function PartnerOpsPanel({
           حصراً إلى <strong>Partner A (وصّلي التجريبي)</strong>، فينخفض السعر في Partner A من{" "}
           <strong className="tabular-nums">5,500 ر.ي</strong> إلى{" "}
           <strong className="tabular-nums">4,400 ر.ي</strong> بينما يحتفظ{" "}
-          <strong>Partner B (سفرة عدن التجريبي)</strong> بسعره الطبيعي{" "}
+          <strong>لقمة</strong> بسعره الطبيعي{" "}
           <strong className="tabular-nums">5,500 ر.ي</strong>.
         </p>
 

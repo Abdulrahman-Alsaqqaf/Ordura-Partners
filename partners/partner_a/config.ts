@@ -10,7 +10,7 @@ export const PARTNER_A_CONFIG: PartnerBrandConfig = {
   nameAr: "وصّلي",
   nameEn: "Wassily",
   shortNameAr: "وصّلي",
-  taglineAr: "أسرع توصيل لمطاعمك المفضلة في اليمن",
+  taglineAr: "توصيل من مطاعمك المفضلة في صنعاء",
   simulationDisclaimerAr: "",
   monogram: "وص",
   logoPath: "partners/partner_a/logo.svg",
