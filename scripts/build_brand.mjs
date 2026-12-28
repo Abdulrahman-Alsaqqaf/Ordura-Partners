@@ -44,7 +44,10 @@ const vite = spawnSync("npx", ["vite", "build", "--outDir", outDir], {
     ...process.env,
     VITE_PARTNER_BRAND: brand,
     VITE_LOCK_PARTNER_BRAND: "true",
-    VITE_PARTNER_DATA_MODE: process.env.VITE_PARTNER_DATA_MODE || "bff",
+    // Production always uses the same-origin BFF. Previews retain their configured data mode.
+    VITE_PARTNER_DATA_MODE: process.env.VERCEL_ENV === "production"
+      ? "bff"
+      : process.env.VITE_PARTNER_DATA_MODE || "bff",
   },
 });
 if (vite.status !== 0) {
