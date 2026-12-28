@@ -691,6 +691,12 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
         onOpenCart={() => setCartOpen(true)}
       />
 
+      {import.meta.env.PROD && client?.mode === "local" && (
+        <p className="mx-auto max-w-6xl px-4 py-2 text-sm font-semibold" role="status">
+          وضع العرض · الطلبات داخل هذا التطبيق تجربة محلية، وقوائم المطاعم للاطلاع.
+        </p>
+      )}
+
       {swUpdateReg && (
         <div
           role="status"
