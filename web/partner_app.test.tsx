@@ -93,6 +93,10 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     await user.click(screen.getByRole("button", { name: /تأكيد وإرسال الطلب/ }));
 
     expect(await screen.findByRole("heading", { name: "WSL-2026-1001" })).toBeInTheDocument();
+    const progress = screen.getByRole("list", { name: "مسار حالات الطلب" });
+    expect(within(progress).getAllByRole("listitem")).toHaveLength(4);
+    expect(progress).not.toHaveTextContent("قبول المطعم");
+    expect(progress).not.toHaveTextContent("جاهز للاستلام");
     expect(screen.queryByText(/IDM-5/)).not.toBeInTheDocument();
     expect(screen.queryByText(/ORDER_UPSERT/)).not.toBeInTheDocument();
   });

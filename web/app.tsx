@@ -608,7 +608,12 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
         }
       }
       pendingReqIdRef.current = null;
-      await loadOrders(client, sessionToken);
+      // The authenticated checkout response already contains the confirmed order.
+      // The orders screen refreshes in the background.
+      setLoadedOrders({
+        brand: brandKey, token: sessionToken,
+        orders: [result.order, ...customerOrders.filter(o => o.orderRef !== result.order.orderRef)],
+      });
       setCart([]);
       setCartOpen(false);
       setActiveScreen("orders");
