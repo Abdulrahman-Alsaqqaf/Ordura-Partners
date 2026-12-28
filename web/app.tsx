@@ -691,6 +691,11 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
         onOpenCart={() => setCartOpen(true)}
       />
 
+      {client?.mode === "bff" && (
+        <p className="mx-auto max-w-6xl px-4 py-2 text-sm font-semibold" role="status">
+          اختبار متصل · طلبات مطعم الاختبار تصل إلى الكاشير دون توصيل فعلي أو تحصيل أموال.
+        </p>
+      )}
       {import.meta.env.PROD && client?.mode === "local" && (
         <p className="mx-auto max-w-6xl px-4 py-2 text-sm font-semibold" role="status">
           نسخة تجريبية · يُحفظ الطلب على جهازك فقط ولا يُرسل للمطعم.
