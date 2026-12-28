@@ -22,6 +22,7 @@ import {
   type WebhookDeliveryLogEntry,
 } from "../../shared/models";
 import { compute_cart_totals } from "../../shared/pricing";
+import { is_service_city } from "../../shared/service_area";
 import {
   create_seed_catalog,
   create_seed_promotions,
@@ -455,6 +456,12 @@ export class LocalBrowserPartnerApiClient implements PartnerApiClient {
     const branch = restaurant.branches.find((b) => b.branchId === input.branchId);
     if (!branch || !branch.isActive) {
       throw new Error("الفرع المختار غير نشط حالياً.");
+    }
+    if (!is_service_city(branch.cityAr)) {
+      throw new Error("التوصيل متاح لفروع صنعاء فقط.");
+    }
+    if (restaurant.isOpen === false) {
+      throw new Error("المطعم مغلق حالياً.");
     }
 
     const nowDate = this.nowFn();

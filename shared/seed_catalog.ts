@@ -49,16 +49,6 @@ export const SHARED_ORDURA_IDS = {
   itemShibamPizza: "77777777-7777-4777-8777-777777777705",
 } as const;
 
-export const YEMEN_CITIES_AND_AREAS: readonly {
-  readonly city: string;
-  readonly areas: readonly string[];
-}[] = [
-  { city: "عدن", areas: ["كل المناطق", "كريتر", "المنصورة", "خور مكسر", "المعلا", "الشيخ عثمان"] },
-  { city: "صنعاء", areas: ["كل المناطق", "حي حدة", "الأصبحي", "التحرير", "السبعين"] },
-  { city: "تعز", areas: ["كل المناطق", "شارع جمال", "الحصب", "التحرير الأسفل"] },
-  { city: "المكلا", areas: ["كل المناطق", "فوه", "الديس", "الشرج"] },
-];
-
 export const QUICK_FOOD_CATEGORIES: readonly {
   readonly key: string;
   readonly label: string;
@@ -144,7 +134,7 @@ export function create_seed_restaurants(
         {
           branchId: SHARED_ORDURA_IDS.branchSanaaHadda,
           branchCode: "ADN-CRT-M1",
-          branchNameAr: "فرع حدة / كريتر الرئيسي",
+          branchNameAr: "فرع حدة الرئيسي",
           cityAr: "صنعاء",
           districtAr: "حي حدة",
           externalStoreId:

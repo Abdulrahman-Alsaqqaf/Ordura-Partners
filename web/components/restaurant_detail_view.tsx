@@ -199,7 +199,7 @@ export function RestaurantDetailView({
       <div className="grid gap-3 md:grid-cols-2">
         {filteredItems.map((item) => {
           const pricing = resolve_effective_item_pricing(item, promotions, selectedBranchId, Date.now());
-          const canOrder = Boolean(activeBranch?.isActive && item.isAvailable);
+          const canOrder = Boolean(restaurant.isOpen !== false && activeBranch?.isActive && item.isAvailable);
 
           return (
             <article

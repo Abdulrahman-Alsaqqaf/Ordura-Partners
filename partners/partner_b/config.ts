@@ -10,7 +10,7 @@ export const PARTNER_B_CONFIG: PartnerBrandConfig = {
   nameAr: "لقمة",
   nameEn: "Luqmah",
   shortNameAr: "لقمة",
-  taglineAr: "لقمتك الطازجة من مطاعم عدن وصنعاء وتعز",
+  taglineAr: "لقمتك الطازجة من مطاعم صنعاء",
   simulationDisclaimerAr: "",
   monogram: "لق",
   logoPath: "partners/partner_b/logo.svg",

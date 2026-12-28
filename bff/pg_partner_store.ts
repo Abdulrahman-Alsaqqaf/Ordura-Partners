@@ -19,6 +19,7 @@ import {
   type WebhookDeliveryLogEntry,
 } from "../shared/models.ts";
 import { compute_cart_totals } from "../shared/pricing.ts";
+import { is_service_city } from "../shared/service_area.ts";
 import {
   generate_session_token,
   hash_password,
@@ -1376,7 +1377,7 @@ export class PgPartnerStore implements PartnerBffStore {
     try {
       await client.query("BEGIN");
       const restRes = await client.query(
-        `SELECT tenant_id, name_ar, delivery_fee_minor
+        `SELECT tenant_id, name_ar, delivery_fee_minor, is_open
          FROM partner_restaurants
          WHERE brand_key = $1 AND tenant_id = $2`,
         [brand, input.tenantId],
@@ -1386,7 +1387,7 @@ export class PgPartnerStore implements PartnerBffStore {
         throw new PartnerStoreError("RESTAURANT_NOT_FOUND", 404, `المطعم غير موجود: ${input.tenantId}`);
       }
       const branchRes = await client.query(
-        `SELECT branch_id, branch_name_ar, external_store_id, is_active
+        `SELECT branch_id, branch_name_ar, external_store_id, is_active, city_ar
          FROM partner_branches
          WHERE brand_key = $1 AND tenant_id = $2 AND branch_id = $3`,
         [brand, input.tenantId, input.branchId],
@@ -1394,6 +1395,13 @@ export class PgPartnerStore implements PartnerBffStore {
       const branchRow = branchRes.rows[0];
       if (!branchRow || !branchRow.is_active) {
         throw new PartnerStoreError("BRANCH_INACTIVE", 422, "الفرع غير نشط أو غير مرتبط حالياً.");
+      }
+
+      if (!is_service_city(String(branchRow.city_ar))) {
+        throw new PartnerStoreError("OUTSIDE_SERVICE_AREA", 422, "التوصيل متاح لفروع صنعاء فقط.");
+      }
+      if (!restRow.is_open) {
+        throw new PartnerStoreError("RESTAURANT_CLOSED", 409, "المطعم مغلق حالياً.");
       }
 
       const [catRes, promoRes] = await Promise.all([

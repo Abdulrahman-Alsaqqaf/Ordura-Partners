@@ -1,30 +1,27 @@
 import { MapPin, X } from "lucide-react";
 import { useState } from "react";
-import { YEMEN_CITIES_AND_AREAS } from "../../shared/seed_catalog";
+import { ALL_SERVICE_DISTRICTS, SERVICE_CITY, SERVICE_DISTRICTS } from "../../shared/service_area";
 
 interface LocationModalProps {
   readonly isOpen: boolean;
-  readonly selectedCity: string;
   readonly selectedArea: string;
-  readonly onApply: (city: string, area: string) => void;
+  readonly onApply: (area: string) => void;
   readonly onClose: () => void;
 }
 
 export function LocationModal({
   isOpen,
-  selectedCity,
   selectedArea,
   onApply,
   onClose,
 }: LocationModalProps) {
-  const [city, setCity] = useState(selectedCity);
   const [area, setArea] = useState(selectedArea);
 
   if (!isOpen) {
     return null;
   }
 
-  const areas = YEMEN_CITIES_AND_AREAS.find((c) => c.city === city)?.areas ?? ["كل المناطق"];
+  const areas = [ALL_SERVICE_DISTRICTS, ...SERVICE_DISTRICTS];
 
   return (
     <div
@@ -50,74 +47,32 @@ export function LocationModal({
         <div className="mt-4 space-y-4">
           <div>
             <p className="mb-2 text-xs font-bold" style={{ color: "var(--p-text-secondary)" }}>
-              المدينة
+              المنطقة داخل {SERVICE_CITY}
             </p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setCity("كل المدن");
-                  setArea("كل المناطق");
-                }}
-                className="rounded-xl border px-3 py-2 text-xs font-bold transition"
-                style={
-                  city === "كل المدن"
-                    ? { backgroundColor: "var(--p-primary)", borderColor: "var(--p-primary)", color: "#fff" }
-                    : { borderColor: "var(--p-border)", backgroundColor: "var(--p-surface-subtle)" }
-                }
-              >
-                كل المدن اليمنية
-              </button>
-              {YEMEN_CITIES_AND_AREAS.map((entry) => (
+            <div className="flex flex-wrap gap-2">
+              {areas.map((entry) => (
                 <button
-                  key={entry.city}
+                  key={entry}
                   type="button"
-                  onClick={() => {
-                    setCity(entry.city);
-                    setArea("كل المناطق");
-                  }}
-                  className="rounded-xl border px-3 py-2 text-xs font-bold transition"
+                  onClick={() => setArea(entry)}
+                  aria-pressed={area === entry}
+                  className="rounded-full border px-3 py-1.5 text-xs font-semibold transition"
                   style={
-                    city === entry.city
-                      ? { backgroundColor: "var(--p-primary)", borderColor: "var(--p-primary)", color: "#fff" }
-                      : { borderColor: "var(--p-border)", backgroundColor: "var(--p-surface-subtle)" }
+                    area === entry
+                      ? { backgroundColor: "var(--p-primary-soft)", borderColor: "var(--p-primary)", color: "var(--p-primary-ink)" }
+                      : { borderColor: "var(--p-border)" }
                   }
                 >
-                  {entry.city}
+                  {entry}
                 </button>
               ))}
             </div>
           </div>
 
-          {city !== "كل المدن" && (
-            <div>
-              <p className="mb-2 text-xs font-bold" style={{ color: "var(--p-text-secondary)" }}>
-                المنطقة داخل {city}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {areas.map((a) => (
-                  <button
-                    key={a}
-                    type="button"
-                    onClick={() => setArea(a)}
-                    className="rounded-full border px-3 py-1.5 text-xs font-semibold transition"
-                    style={
-                      area === a
-                        ? { backgroundColor: "var(--p-primary-soft)", borderColor: "var(--p-primary)", color: "var(--p-primary-ink)" }
-                        : { borderColor: "var(--p-border)" }
-                    }
-                  >
-                    {a}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
           <button
             type="button"
             onClick={() => {
-              onApply(city, area);
+              onApply(area);
               onClose();
             }}
             className="partner-btn-primary w-full rounded-xl py-3 text-sm font-bold"

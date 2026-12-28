@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { is_partner_brand_key, PARTNER_BRANDS, type PartnerBrandKey } from "../shared/brands.ts";
 import { CANONICAL_STATUS_SEQUENCE, type CanonicalOrderStatus } from "../shared/models.ts";
+import { get_service_restaurants } from "../shared/service_area.ts";
 import type {
   CatalogSyncPayload,
   OrduraOrderStatusSyncPayload,
@@ -305,7 +306,7 @@ export function create_partner_sim_server(options?: {
 
       if (method === "GET" && subPath === "/bootstrap") {
         const summary = store.get_status_summary();
-        const restaurants = await store.get_restaurants(brand);
+        const restaurants = get_service_restaurants(await store.get_restaurants(brand));
         const catalogs: Record<string, unknown> = {};
         const promotions: Record<string, unknown> = {};
         for (const r of restaurants) {

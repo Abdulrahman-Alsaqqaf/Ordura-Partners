@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import type { PartnerBrandConfig } from "../../shared/brands";
 import type { PartnerAddressDTO, PartnerCustomerDTO } from "../../shared/models";
-import { YEMEN_CITIES_AND_AREAS } from "../../shared/seed_catalog";
+import { SERVICE_CITY, SERVICE_DISTRICTS } from "../../shared/service_area";
 
 interface ProfileViewProps {
   readonly brand: PartnerBrandConfig;
@@ -66,17 +66,11 @@ export function ProfileView({
   const [nameDraft, setNameDraft] = useState(customer?.fullName ?? "");
   const [showAddAddress, setShowAddAddress] = useState(false);
   const [label, setLabel] = useState("المنزل");
-  const [city, setCity] = useState(
-    selectedCity !== "كل المدن" ? selectedCity : "عدن",
-  );
-  const [area, setArea] = useState("");
+  const [area, setArea] = useState<string>(SERVICE_DISTRICTS[0]);
   const [streetAddress, setStreetAddress] = useState("");
   const [landmark, setLandmark] = useState("");
   const [isDefault, setIsDefault] = useState(true);
   const [busy, setBusy] = useState(false);
-
-  const cityAreas =
-    YEMEN_CITIES_AND_AREAS.find((c) => c.city === city)?.areas.filter((a) => a !== "كل المناطق") ?? [];
 
   const handleSaveName = async (e: FormEvent) => {
     e.preventDefault();
@@ -97,8 +91,8 @@ export function ProfileView({
     try {
       await onCreateAddress({
         label: label.trim() || "عنوان",
-        city,
-        area: area || cityAreas[0] || "",
+        city: SERVICE_CITY,
+        area,
         streetAddress: streetAddress.trim(),
         landmark: landmark.trim(),
         isDefault,
@@ -227,21 +221,12 @@ export function ProfileView({
                 </label>
                 <label className="space-y-1">
                   <span className="font-bold">المدينة</span>
-                  <select
-                    value={city}
-                    onChange={(e) => {
-                      setCity(e.target.value);
-                      setArea("");
-                    }}
-                    className="w-full rounded-xl border bg-white px-3 py-2 outline-none"
+                  <input
+                    value={SERVICE_CITY}
+                    readOnly
+                    className="w-full rounded-xl border px-3 py-2"
                     style={{ borderColor: "var(--p-border)" }}
-                  >
-                    {YEMEN_CITIES_AND_AREAS.map((c) => (
-                      <option key={c.city} value={c.city}>
-                        {c.city}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </label>
               </div>
 
@@ -249,12 +234,12 @@ export function ProfileView({
                 <label className="space-y-1">
                   <span className="font-bold">المنطقة</span>
                   <select
-                    value={area || cityAreas[0] || ""}
+                    value={area}
                     onChange={(e) => setArea(e.target.value)}
                     className="w-full rounded-xl border bg-white px-3 py-2 outline-none"
                     style={{ borderColor: "var(--p-border)" }}
                   >
-                    {cityAreas.map((a) => (
+                    {SERVICE_DISTRICTS.map((a) => (
                       <option key={a} value={a}>
                         {a}
                       </option>
@@ -269,7 +254,7 @@ export function ProfileView({
                     minLength={2}
                     value={streetAddress}
                     onChange={(e) => setStreetAddress(e.target.value)}
-                    placeholder="مثال: شارع الملكة أروى — عمارة 12"
+                    placeholder="مثال: شارع المطاعم — عمارة 12"
                     className="w-full rounded-xl border bg-white px-3 py-2 outline-none"
                     style={{ borderColor: "var(--p-border)" }}
                   />

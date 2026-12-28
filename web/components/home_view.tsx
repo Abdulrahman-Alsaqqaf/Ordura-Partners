@@ -4,13 +4,13 @@ import type { PartnerBrandConfig } from "../../shared/brands";
 import type { PartnerCatalogItem, PartnerPromotion, PartnerRestaurant } from "../../shared/models";
 import { format_yer_display, resolve_effective_item_pricing } from "../../shared/pricing";
 import { QUICK_FOOD_CATEGORIES } from "../../shared/seed_catalog";
+import { ALL_SERVICE_DISTRICTS, SERVICE_CITY } from "../../shared/service_area";
 
 interface HomeViewProps {
   readonly brand: PartnerBrandConfig;
   readonly restaurants: readonly PartnerRestaurant[];
   readonly catalogs: Readonly<Record<string, readonly PartnerCatalogItem[]>>;
   readonly promotions: Readonly<Record<string, readonly PartnerPromotion[]>>;
-  readonly selectedCity: string;
   readonly selectedArea: string;
   readonly initialSearchMode?: boolean;
   readonly onOpenRestaurant: (tenantId: string) => void;
@@ -25,7 +25,6 @@ export function HomeView({
   restaurants,
   catalogs,
   promotions,
-  selectedCity,
   selectedArea,
   initialSearchMode = false,
   onOpenRestaurant,
@@ -70,15 +69,8 @@ export function HomeView({
   const filteredRestaurants = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     let list = restaurants.filter((r) => {
-      if (selectedCity !== "كل المدن" && r.cityAr && r.cityAr !== selectedCity) {
-        return false;
-      }
-      if (
-        selectedCity !== "كل المدن" &&
-        selectedArea !== "كل المناطق" &&
-        r.areaAr &&
-        r.areaAr !== selectedArea
-      ) {
+      if (selectedArea !== ALL_SERVICE_DISTRICTS &&
+          !r.branches.some((branch) => branch.districtAr === selectedArea)) {
         return false;
       }
       if (selectedCategory !== "الكل" && r.cuisineAr !== selectedCategory) {
@@ -106,7 +98,7 @@ export function HomeView({
       list = [...list].sort((a, b) => a.estimatedMinutes - b.estimatedMinutes);
     }
     return list;
-  }, [restaurants, catalogs, selectedCity, selectedArea, selectedCategory, sortFilter, searchQuery]);
+  }, [restaurants, catalogs, selectedArea, selectedCategory, sortFilter, searchQuery]);
 
   const matchingDishes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -315,7 +307,7 @@ export function HomeView({
               )}
             </div>
             <p className="line-clamp-1 text-xs" style={{ color: "var(--p-text-secondary)" }}>
-              {restaurant.cuisineAr} · {restaurant.cityAr ?? "عدن"} {restaurant.areaAr ? `— ${restaurant.areaAr}` : ""}
+              {restaurant.cuisineAr} · {restaurant.cityAr ?? SERVICE_CITY} {restaurant.areaAr ? `— ${restaurant.areaAr}` : ""}
             </p>
             <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--p-border)] pt-3 text-xs font-semibold" style={{ color: "var(--p-text-secondary)" }}>
               <span className="tabular-nums">التوصيل: {format_yer_display(restaurant.deliveryFeeMinor)}</span>
@@ -435,7 +427,7 @@ export function HomeView({
             }}
             className="partner-btn-primary mt-3 rounded-xl px-4 py-2 text-xs font-bold"
           >
-            إعادة ضبط البحث أو تغيير المدينة
+            إعادة ضبط البحث أو تغيير المنطقة
           </button>
         </div>
       ) : (
@@ -481,7 +473,7 @@ export function HomeView({
           className="partner-surface inline-flex lg:hidden min-h-11 items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold shadow-xs hover:bg-black/[0.02]"
         >
           <MapPin className="h-4 w-4" style={{ color: "var(--p-action)" }} aria-hidden="true" />
-          <span>{selectedCity} · {selectedArea}</span>
+          <span>{SERVICE_CITY} · {selectedArea}</span>
         </button>
       </div>
 
