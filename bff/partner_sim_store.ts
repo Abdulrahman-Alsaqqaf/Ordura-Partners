@@ -184,6 +184,7 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
 
     try {
       const response = await this.fetchImpl(`${this.baseUrl}${params.path}`, {
+        signal: AbortSignal.timeout(10_000),
         method: "POST",
         headers,
         body: new Uint8Array(params.rawBody),
@@ -243,6 +244,7 @@ export class HttpOrduraDeliveryTransport implements OutboundDeliveryTransport {
     });
     try {
       const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        signal: AbortSignal.timeout(8_000),
         method: "GET",
         headers,
       });
