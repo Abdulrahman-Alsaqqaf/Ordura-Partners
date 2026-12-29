@@ -4,7 +4,12 @@ import type { PartnerBrandConfig } from "../../shared/brands";
 import type { PartnerCatalogItem, PartnerPromotion, PartnerRestaurant } from "../../shared/models";
 import { format_yer_display, resolve_effective_item_pricing } from "../../shared/pricing";
 import { QUICK_FOOD_CATEGORIES } from "../../shared/seed_catalog";
-import { ALL_SERVICE_DISTRICTS, SERVICE_CITY } from "../../shared/service_area";
+import {
+  ALL_SERVICE_DISTRICTS,
+  matches_quick_category,
+  matches_service_district,
+  SERVICE_CITY,
+} from "../../shared/service_area";
 
 function searchText(text: string) {
   return text.trim().toLowerCase().replace(/[ـً-ٟ]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي");
@@ -74,10 +79,10 @@ export function HomeView({
     const q = searchText(searchQuery);
     let list = restaurants.filter((r) => {
       if (selectedArea !== ALL_SERVICE_DISTRICTS &&
-          !r.branches.some((branch) => branch.districtAr === selectedArea)) {
+          !r.branches.some((branch) => matches_service_district(branch.districtAr, selectedArea))) {
         return false;
       }
-      if (selectedCategory !== "الكل" && r.cuisineAr !== selectedCategory) {
+      if (!matches_quick_category(selectedCategory, r.cuisineAr)) {
         return false;
       }
       if (sortFilter === "open" && r.isOpen === false) {

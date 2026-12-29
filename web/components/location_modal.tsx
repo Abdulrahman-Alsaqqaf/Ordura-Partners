@@ -1,5 +1,5 @@
 import { MapPin, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ALL_SERVICE_DISTRICTS, SERVICE_CITY, SERVICE_DISTRICTS } from "../../shared/service_area";
 
 interface LocationModalProps {
@@ -16,6 +16,12 @@ export function LocationModal({
   onClose,
 }: LocationModalProps) {
   const [area, setArea] = useState(selectedArea);
+
+  useEffect(() => {
+    if (isOpen) {
+      setArea(selectedArea);
+    }
+  }, [isOpen, selectedArea]);
 
   if (!isOpen) {
     return null;
