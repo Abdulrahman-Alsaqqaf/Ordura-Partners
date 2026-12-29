@@ -1,6 +1,7 @@
 import { Minus, Plus, Tag, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { PartnerCatalogItem, PartnerPromotion } from "../../shared/models";
+import { resolve_item_image } from "../../shared/media_resolver";
 import { format_yer_display, resolve_effective_item_pricing } from "../../shared/pricing";
 
 interface ItemDetailModalProps {
@@ -69,7 +70,7 @@ export function ItemDetailModal({
       >
         <div className="relative h-[min(28dvh,13rem)] w-full shrink-0 bg-slate-100">
           <img
-            src={item.imageUrl || "/images/feast_cover.jpg"}
+            src={resolve_item_image(item)}
             alt={item.nameAr}
             className="h-full w-full object-cover"
           />

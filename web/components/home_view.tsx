@@ -5,6 +5,10 @@ import type { PartnerCatalogItem, PartnerPromotion, PartnerRestaurant } from "..
 import { format_yer_display, resolve_effective_item_pricing } from "../../shared/pricing";
 import { QUICK_FOOD_CATEGORIES } from "../../shared/seed_catalog";
 import {
+  resolve_item_image,
+  resolve_restaurant_cover,
+} from "../../shared/media_resolver";
+import {
   ALL_SERVICE_DISTRICTS,
   matches_quick_category,
   matches_service_district,
@@ -246,7 +250,7 @@ export function HomeView({
               className="partner-promo-card flex w-64 shrink-0 items-center gap-3 rounded-2xl p-3 text-right transition hover:shadow-sm"
             >
               <img
-                src={offer.item.imageUrl || "/images/yemeni_burmah.jpg"}
+                src={resolve_item_image(offer.item)}
                 alt={offer.item.nameAr}
                 className="h-16 w-16 shrink-0 rounded-xl object-cover"
               />
@@ -289,7 +293,7 @@ export function HomeView({
         >
           <div className="relative h-44 w-full overflow-hidden bg-slate-100">
             <img
-              src={restaurant.coverImage || "/images/feast_cover.jpg"}
+              src={resolve_restaurant_cover(restaurant)}
               alt={restaurant.nameAr}
               className="h-full w-full object-cover transition duration-300 motion-safe:group-hover:scale-[1.03]"
             />
@@ -342,7 +346,7 @@ export function HomeView({
       >
         <div className="relative size-24 lg:size-32 shrink-0 overflow-hidden rounded-2xl bg-slate-100">
           <img
-            src={restaurant.coverImage || "/images/feast_cover.jpg"}
+            src={resolve_restaurant_cover(restaurant)}
             alt={restaurant.nameAr}
             className="h-full w-full object-cover transition duration-300 motion-safe:group-hover:scale-[1.03]"
           />
@@ -498,7 +502,7 @@ export function HomeView({
                 className="partner-surface flex items-center gap-3 rounded-2xl p-2.5 text-right hover:shadow-sm"
               >
                 <img
-                  src={item.imageUrl || "/images/feast_cover.jpg"}
+                  src={resolve_item_image(item)}
                   alt={item.nameAr}
                   className="h-14 w-14 shrink-0 rounded-xl object-cover"
                 />

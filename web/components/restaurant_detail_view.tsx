@@ -1,6 +1,11 @@
 import { ArrowRight, Clock, Plus, Sparkles, Star, Tag } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { PartnerCatalogItem, PartnerPromotion, PartnerRestaurant } from "../../shared/models";
+import {
+  resolve_item_image,
+  resolve_restaurant_cover,
+  resolve_restaurant_logo,
+} from "../../shared/media_resolver";
 import { format_yer_display, resolve_effective_item_pricing } from "../../shared/pricing";
 
 interface RestaurantDetailViewProps {
@@ -51,7 +56,7 @@ export function RestaurantDetailView({
       <div className="partner-surface overflow-hidden rounded-3xl shadow-xs">
         <div className="relative h-48 w-full bg-slate-100 sm:h-60">
           <img
-            src={restaurant.coverImage || "/images/feast_cover.jpg"}
+            src={resolve_restaurant_cover(restaurant)}
             alt={restaurant.nameAr}
             className="h-full w-full object-cover"
           />
@@ -66,7 +71,7 @@ export function RestaurantDetailView({
           </button>
           <div className="absolute inset-x-4 bottom-4 flex items-end gap-3 text-white">
             <img
-              src={restaurant.logoImage || restaurant.coverImage || "/images/yemeni_mandi.jpg"}
+              src={resolve_restaurant_logo(restaurant)}
               alt={`شعار ${restaurant.nameAr}`}
               className="h-16 w-16 shrink-0 rounded-2xl border-2 border-white object-cover shadow-lg sm:h-20 sm:w-20"
             />
@@ -158,7 +163,7 @@ export function RestaurantDetailView({
                   className="partner-surface flex w-[46%] sm:w-44 lg:w-60 shrink-0 flex-col overflow-hidden rounded-2xl text-right shadow-xs transition hover:shadow-sm"
                 >
                   <img
-                    src={it.imageUrl || "/images/feast_cover.jpg"}
+                    src={resolve_item_image(it)}
                     alt={it.nameAr}
                     className="h-28 w-full object-cover"
                   />
@@ -257,7 +262,7 @@ export function RestaurantDetailView({
 
               <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-2xl bg-slate-100">
                 <img
-                  src={item.imageUrl || "/images/feast_cover.jpg"}
+                  src={resolve_item_image(item)}
                   alt={item.nameAr}
                   onClick={() => onSelectItem(item)}
                   className="h-full w-full cursor-pointer object-cover"
