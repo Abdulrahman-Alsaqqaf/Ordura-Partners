@@ -148,4 +148,85 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
       void onlineSpy;
     }
   });
+
+  it("matches live Sanaa Neon cuisines and Hadda sub-districts across quick categories and location filter", async () => {
+    const user = userEvent.setup();
+    const client = new LocalBrowserPartnerApiClient();
+    const base = await client.bootstrap("partner_a");
+    const liveSanaaRestaurants = [
+      { id: "1d52a8c4-babb-4448-9b08-e3809e6d7d3b", name: "الشيباني جولدن", cuisine: "البروست", district: "سعوان" },
+      { id: "7f80690a-d626-4254-8d10-e0319b3ce5f6", name: "المذاق الراقي", cuisine: "الوجبات الرئيسية", district: "شارع الزبيري" },
+      { id: "a1987c53-c6bb-41b3-a3e3-b0fbbe577bb5", name: "باستري بايونير", cuisine: "البيتزا", district: "حدة المدينة" },
+      { id: "4b0d91b7-d91c-4278-bf20-d77c83dba08d", name: "داونتاون", cuisine: "المشروبات", district: "صنعاء" },
+      { id: "e20d1e08-f443-4736-b5f9-ffbfd49dc45b", name: "شواية الطازج", cuisine: "الدجاج المشوي", district: "حدة جولة ريماس" },
+      { id: "31375579-1cb4-45f9-b8dd-7f66ed234691", name: "مطعم القلعة", cuisine: "الأرز", district: "شارع الخمسين" },
+      { id: "b216eed7-467c-4446-a753-4558933f4781", name: "مطعم حازم", cuisine: "الشاورما", district: "جولة الرويشان" },
+    ];
+    vi.spyOn(client, "bootstrap").mockResolvedValue({
+      ...base,
+      restaurants: liveSanaaRestaurants.map((r, i) => ({
+        tenantId: r.id,
+        nameAr: r.name,
+        cuisineAr: r.cuisine,
+        cityAr: "صنعاء",
+        areaAr: r.district,
+        isOpen: true,
+        deliveryFeeMinor: 550_000,
+        estimatedMinutes: 35,
+        branches: [{
+          branchId: `00000000-0000-4000-8000-00000000000${i + 1}`,
+          branchCode: `SAN-0${i + 1}`,
+          branchNameAr: r.district,
+          cityAr: "صنعاء",
+          districtAr: r.district,
+          externalStoreId: `sanaa-${i + 1}-A`,
+          isActive: true,
+        }],
+      })),
+      catalogs: Object.fromEntries(liveSanaaRestaurants.map((r) => [r.id, []])),
+      promotions: Object.fromEntries(liveSanaaRestaurants.map((r) => [r.id, []])),
+    });
+
+    render(<PartnerApp client={client} initialBrand="partner_a" />);
+    expect(await screen.findByText("المطاعم (7)")).toBeInTheDocument();
+
+    // Quick category: بيتزا -> باستري بايونير
+    await user.click(screen.getByRole("button", { name: "بيتزا" }));
+    expect(await screen.findByText("المطاعم (1)")).toBeInTheDocument();
+    expect(screen.getByText("باستري بايونير")).toBeInTheDocument();
+
+    // Quick category: مشويات -> شواية الطازج
+    await user.click(screen.getByRole("button", { name: "مشويات" }));
+    expect(await screen.findByText("المطاعم (1)")).toBeInTheDocument();
+    expect(screen.getByText("شواية الطازج")).toBeInTheDocument();
+
+    // Quick category: يمني ومندي -> مطعم القلعة & المذاق الراقي
+    await user.click(screen.getByRole("button", { name: "يمني ومندي" }));
+    expect(await screen.findByText("المطاعم (2)")).toBeInTheDocument();
+    expect(screen.getByText("مطعم القلعة")).toBeInTheDocument();
+    expect(screen.getByText("المذاق الراقي")).toBeInTheDocument();
+
+    // Quick category: برجر -> الشيباني جولدن & مطعم حازم
+    await user.click(screen.getByRole("button", { name: "برجر" }));
+    expect(await screen.findByText("المطاعم (2)")).toBeInTheDocument();
+    expect(screen.getByText("الشيباني جولدن")).toBeInTheDocument();
+    expect(screen.getByText("مطعم حازم")).toBeInTheDocument();
+
+    // Quick category: كافيه -> داونتاون
+    await user.click(screen.getByRole("button", { name: "كافيه" }));
+    expect(await screen.findByText("المطاعم (1)")).toBeInTheDocument();
+    expect(screen.getByText("داونتاون")).toBeInTheDocument();
+
+    // Reset category to الكل and filter location to حي حدة -> باستري بايونير & شواية الطازج
+    await user.click(screen.getByRole("button", { name: "الكل", pressed: false }));
+    expect(await screen.findByText("المطاعم (7)")).toBeInTheDocument();
+    const locBtns = screen.getAllByRole("button", { name: /صنعاء · كل المناطق/ });
+    await user.click(locBtns[0]!);
+    const locDialog = await screen.findByRole("dialog", { name: "اختيار المدينة والمنطقة" });
+    await user.click(within(locDialog).getByRole("button", { name: "حي حدة" }));
+    await user.click(within(locDialog).getByRole("button", { name: "تأكيد الموقع" }));
+    expect(await screen.findByText("المطاعم (2)")).toBeInTheDocument();
+    expect(screen.getByText("باستري بايونير")).toBeInTheDocument();
+    expect(screen.getByText("شواية الطازج")).toBeInTheDocument();
+  });
 });
