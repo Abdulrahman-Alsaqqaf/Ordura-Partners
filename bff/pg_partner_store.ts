@@ -60,6 +60,27 @@ import {
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+// Select the first unconfirmed revision, even when its retry time has not
+// arrived yet. A terminal rejection blocks later events until operator review.
+const OUTBOX_HEAD = `
+  WITH heads AS (
+    SELECT DISTINCT ON (o.order_ref) o.delivery_id, d.updated_at_iso AS last_attempt,
+      (d.state IS NULL
+       OR (d.state='PENDING' AND d.updated_at_iso::timestamptz < now()-interval '2 minutes')
+       OR (d.state='RETRYING' AND d.updated_at_iso::timestamptz < now() -
+          make_interval(secs => GREATEST(60, substring(d.last_error from '^retry-after=([0-9]{1,8});')::int)))) AS ready
+    FROM partner_webhook_outbox o
+    LEFT JOIN LATERAL (
+      SELECT state, updated_at_iso, last_error FROM partner_webhook_deliveries
+      WHERE order_ref=o.order_ref AND delivery_id=o.delivery_id AND NOT is_duplicate_replay
+      ORDER BY id DESC LIMIT 1
+    ) d ON true
+    WHERE o.brand_key=$1 AND ($2::text IS NULL OR o.order_ref=$2)
+      AND (d.state IS NULL OR d.state IN ('PENDING','RETRYING','FAILED'))
+    ORDER BY o.order_ref, (o.event_kind='ORDER_UPSERT') DESC,
+      substring(o.delivery_id from '-r([0-9]+)-')::bigint, o.created_at, o.delivery_id
+  )`;
+
 interface OutboxRow {
   readonly delivery_id: string;
   readonly order_ref: string;
@@ -286,6 +307,9 @@ export class PgPartnerStore implements PartnerBffStore {
   }
 
   async close(): Promise<void> {
+    this.stopping = true;
+    clearInterval(this.timer);
+    await this.sweep;
     await Promise.all([this.pools.partner_a.end(), this.pools.partner_b.end()]);
   }
 
@@ -1540,11 +1564,10 @@ export class PgPartnerStore implements PartnerBffStore {
     }
 
     // Deliver webhook to ORDURA strictly OUTSIDE the DB transaction!
-    const deliveryLog = await this.deliver_outbox_entry(outboxRow, false);
-    await this.persist_delivery_log(brand, order.orderRef, deliveryLog);
+    const deliveryLog = await this.dispatch(outboxRow);
     const updated = await this.get_order(brand, order.orderRef);
     return {
-      order: updated ?? { ...order, deliveries: [deliveryLog] },
+      order: updated ?? { ...order, deliveries: deliveryLog ? [deliveryLog] : [] },
       isDuplicateClientRequest: false,
     };
   }
@@ -1695,8 +1718,7 @@ export class PgPartnerStore implements PartnerBffStore {
       client.release();
     }
 
-    const deliveryLog = await this.deliver_outbox_entry(outboxRow, false);
-    await this.persist_delivery_log(brand, orderRef, deliveryLog);
+    await this.dispatch(outboxRow);
     const finalOrder = await this.get_order(brand, orderRef);
     return finalOrder ?? updatedBase;
   }
@@ -1719,8 +1741,9 @@ export class PgPartnerStore implements PartnerBffStore {
     if (!row) {
       throw new PartnerStoreError("DELIVERY_NOT_FOUND", 404, `تعذر العثور على سجل الإرسال: ${deliveryId}`);
     }
-    const logEntry = await this.deliver_outbox_entry(row, isDuplicateReplay);
-    await this.persist_delivery_log(brand, orderRef, logEntry);
+    if (!await this.dispatch(row, { manual: true, duplicate: isDuplicateReplay })) {
+      throw new PartnerStoreError("DELIVERY_BUSY", 409, "الإرسال قيد المعالجة أو ينتظر حدثًا سابقًا.");
+    }
     const updated = await this.get_order(brand, orderRef);
     if (!updated) {
       throw new PartnerStoreError("ORDER_NOT_FOUND", 404, `الطلب غير موجود: ${orderRef}`);
@@ -1797,43 +1820,127 @@ export class PgPartnerStore implements PartnerBffStore {
     return (await this.get_order(brand, orderRef)) ?? order;
   }
 
-  private async persist_delivery_log(
-    brand: PartnerBrandKey,
-    orderRef: string,
-    entry: WebhookDeliveryLogEntry,
-  ): Promise<void> {
-    await this.pools[brand].query(
-      `INSERT INTO partner_webhook_deliveries (
-         order_ref, delivery_id, event_kind, canonical_status, source_status_raw,
-         attempts, state, http_status, ordura_raw_event_id, ordura_derived_state,
-         ordura_final_reason, ordura_succeeded_jobs_count, ordura_rejected_jobs_count,
-         ordura_cancelled_jobs_count, last_error, is_duplicate_replay, updated_at_iso
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-      [
-        orderRef,
-        entry.deliveryId,
-        entry.eventKind,
-        entry.canonicalStatus,
-        entry.sourceStatusRaw,
-        entry.attempts,
-        entry.state,
-        entry.httpStatus,
-        entry.orduraRawEventId,
-        entry.orduraDerivedState,
-        entry.orduraFinalReason ?? null,
-        entry.orduraSucceededJobsCount ?? null,
-        entry.orduraRejectedJobsCount ?? null,
-        entry.orduraCancelledJobsCount ?? null,
-        entry.lastError,
-        entry.isDuplicateReplay,
-        entry.updatedAtIso,
-      ],
+  // At most one active claim per order. Never hold a pool connection during HTTP.
+  private async claim(entry: OutboxRow, manual: boolean, duplicate: boolean): Promise<string | null> {
+    const db = await this.pools[entry.brand_key].connect();
+    try {
+      await db.query("BEGIN");
+      const key = [entry.brand_key, entry.order_ref];
+      const locked = await db.query(
+        `SELECT order_ref FROM partner_orders WHERE brand_key=$1 AND order_ref=$2
+         FOR UPDATE SKIP LOCKED`, key,
+      );
+      if (!locked.rowCount) {
+        await db.query("ROLLBACK");
+        return null;
+      }
+      // Read again after locking: a different process may have won the scan.
+      const due = await db.query(
+        `${OUTBOX_HEAD}
+         SELECT delivery_id FROM heads WHERE delivery_id=$3 AND ready`,
+        [...key, entry.delivery_id],
+      );
+      if (!due.rowCount && !manual) {
+        await db.query("ROLLBACK");
+        return null;
+      }
+      if (manual && !due.rowCount) {
+        const state = await db.query(
+          `SELECT state FROM partner_webhook_deliveries
+           WHERE order_ref=$1 AND delivery_id=$2 ORDER BY id DESC LIMIT 1`,
+          [entry.order_ref, entry.delivery_id],
+        );
+        if (!state.rowCount || state.rows[0].state === "PENDING") {
+          await db.query("ROLLBACK");
+          return null;
+        }
+      }
+      const claim = await db.query(
+        `INSERT INTO partner_webhook_deliveries
+          (order_ref,delivery_id,event_kind,canonical_status,source_status_raw,
+           attempts,state,is_duplicate_replay,updated_at_iso)
+         VALUES ($1,$2,$3,$4,$5,1,'PENDING',$6,to_char(clock_timestamp() AT TIME ZONE 'UTC',
+           'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) RETURNING id`,
+        [entry.order_ref, entry.delivery_id, entry.event_kind, entry.canonical_status,
+         entry.source_status_raw, duplicate],
+      );
+      await db.query("COMMIT");
+      return String(claim.rows[0].id);
+    } catch (err) {
+      await db.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      db.release();
+    }
+  }
+
+  private async dispatch(entry: OutboxRow, options: { manual?: boolean; duplicate?: boolean; background?: boolean } = {}) {
+    const { manual = false, duplicate = false, background = false } = options;
+    const id = await this.claim(entry, manual, duplicate);
+    if (!id) return null;
+    const log = await this.deliver_outbox_entry(entry, duplicate, background ? 0 : this.maxAutoRetries);
+    await this.pools[entry.brand_key].query(
+      `UPDATE partner_webhook_deliveries SET attempts=$2,state=$3,http_status=$4,
+         ordura_raw_event_id=$5,ordura_derived_state=$6,ordura_final_reason=$7,
+         ordura_succeeded_jobs_count=$8,ordura_rejected_jobs_count=$9,
+         ordura_cancelled_jobs_count=$10,last_error=$11,updated_at_iso=$12
+       WHERE id=$1 AND state='PENDING'`,
+      [id, log.attempts, log.state, log.httpStatus, log.orduraRawEventId, log.orduraDerivedState,
+       log.orduraFinalReason ?? null, log.orduraSucceededJobsCount ?? null,
+       log.orduraRejectedJobsCount ?? null, log.orduraCancelledJobsCount ?? null,
+       log.lastError, log.updatedAtIso],
     );
+    return log;
+  }
+
+  private timer?: ReturnType<typeof setInterval>;
+  private sweep?: Promise<void>;
+  private stopping = false;
+
+  start_recovery(): void {
+    if (this.timer || this.mode !== "live" || !this.transport || this.stopping) return;
+    const tick = () => {
+      if (this.sweep || this.stopping) return;
+      this.sweep = Promise.all((["partner_a", "partner_b"] as const).map(async brand => {
+        try {
+          await this.recover_pending(brand);
+        } catch {
+          console.error("Partner outbox recovery failed", brand);
+        }
+      })).then(() => { this.sweep = undefined; });
+    };
+    this.timer = setInterval(tick, 30_000);
+    this.timer.unref?.();
+    tick();
+  }
+
+  async recover_pending(brand: PartnerBrandKey): Promise<number> {
+    if (this.stopping || this.mode !== "live" || !this.transport || !this.configuredSigners[brand]) return 0;
+    const result = await this.pools[brand].query(
+      `${OUTBOX_HEAD}
+       SELECT o.*,p.tenant_id FROM heads h
+       JOIN partner_webhook_outbox o USING(delivery_id)
+       JOIN partner_orders p ON p.order_ref=o.order_ref AND p.brand_key=o.brand_key
+       WHERE h.ready ORDER BY h.last_attempt NULLS FIRST, o.created_at LIMIT 10`,
+      [brand, null],
+    );
+    let sent = 0;
+    for (const entry of result.rows as OutboxRow[]) {
+      if (this.stopping) break;
+      try {
+        if (await this.dispatch(entry, { background: true })) sent++;
+      } catch {
+        // A malformed record or transport failure must not starve other orders.
+        console.error("Partner delivery deferred", brand);
+      }
+    }
+    return sent;
   }
 
   private async deliver_outbox_entry(
     entry: OutboxRow,
     isDuplicateReplay: boolean,
+    retries: number,
   ): Promise<WebhookDeliveryLogEntry> {
     const nowIso = this.nowFn().toISOString();
     const rawBody = Buffer.from(entry.raw_body_utf8, "utf-8");
@@ -1876,7 +1983,7 @@ export class PgPartnerStore implements PartnerBffStore {
     let lastError: string | null = null;
     let rawEventId: string | null = null;
 
-    while (attempts <= this.maxAutoRetries) {
+    while (attempts <= retries) {
       attempts += 1;
       const result = await this.transport.send_webhook({
         brand: entry.brand_key,
@@ -1955,7 +2062,7 @@ export class PgPartnerStore implements PartnerBffStore {
       lastError = result.errorMessage ?? `HTTP_${result.httpStatus}`;
       const isNonRetryableConfig = lastError.startsWith("LIVE_CONFIG_MISSING_");
       const isRetryable = !isNonRetryableConfig && (result.httpStatus === 429 || result.httpStatus >= 500);
-      if (!isRetryable || attempts > this.maxAutoRetries) {
+      if (!isRetryable || attempts > retries || (result.retryAfterSeconds ?? 0) > 10) {
         return {
           deliveryId: entry.delivery_id,
           eventKind: entry.event_kind,
@@ -1966,13 +2073,15 @@ export class PgPartnerStore implements PartnerBffStore {
           httpStatus: lastHttpStatus,
           orduraRawEventId: rawEventId,
           orduraDerivedState: null,
-          lastError,
+          lastError: isRetryable && result.retryAfterSeconds && result.retryAfterSeconds > 60
+            ? `retry-after=${Math.min(result.retryAfterSeconds, 86400)};${lastError}`
+            : lastError,
           isDuplicateReplay,
           updatedAtIso: this.nowFn().toISOString(),
         };
       }
       const waitSec = result.retryAfterSeconds ?? Math.min(10, 2 ** (attempts - 1));
-      await this.sleepFn(waitSec * 1000);
+      await this.sleepFn(Math.min(10, Math.max(0, waitSec)) * 1000);
     }
 
     return {

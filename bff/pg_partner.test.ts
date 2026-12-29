@@ -1,5 +1,5 @@
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SHARED_ORDURA_IDS } from "../shared/seed_catalog.ts";
 import { migrate_and_seed_partner_db } from "./db/migrate.ts";
 import { create_partner_pg_pool, type PartnerPgPool } from "./db/pool_factory.ts";
@@ -36,6 +36,110 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
 
   afterAll(async () => {
     await Promise.all([poolA?.end(), poolB?.end()]);
+  });
+
+  // A recovery scan processes the whole database. Only run it in disposable local databases.
+  const isolated = hasPg && [PARTNER_A_URL, PARTNER_B_URL].every((dsn, index) => {
+    const url = new URL(dsn);
+    return url.hostname === "127.0.0.1" && url.pathname === (index ? "/partner_b_isolated" : "/partner_a_isolated");
+  });
+  it.skipIf(!isolated).each(["partner_a", "partner_b"] as const)("recovers %s in revision order across restart and concurrent scans", async brand => {
+    const pools = { partner_a: poolA, partner_b: poolB };
+    const calls: string[] = [];
+    let status = 503;
+    const restart = () => new PgPartnerStore({
+      pools, mode: "live", maxAutoRetries: 0,
+      transport: {
+        async send_webhook(message) {
+          expect(message.brand).toBe(brand);
+          expect(message.tenantId).toBe(SHARED_ORDURA_IDS.tenantRaydan);
+          calls.push(message.deliveryId + ":" + message.rawBody.toString("hex"));
+          return { ok: status === 202, httpStatus: status, rawEventId: null,
+            errorMessage: null, retryAfterSeconds: null };
+        },
+      },
+    });
+    const input = {
+      tenantId: SHARED_ORDURA_IDS.tenantRaydan,
+      branchId: SHARED_ORDURA_IDS.branchSanaaHadda,
+      clientRequestId: crypto.randomUUID(),
+      selections: [{ canonicalMenuItemId: SHARED_ORDURA_IDS.itemBurmah, quantity: 1, modifierIds: [] }],
+    };
+    const first = restart();
+    const { order } = await first.create_order(brand, input);
+    expect(order.deliveries[0]?.state).toBe("RETRYING");
+    await first.update_order_status(brand, order.orderRef, "CANCELLED", { cancelReason: "test" });
+    expect(calls).toHaveLength(1);
+    const worker = restart();
+    expect(await worker.recover_pending(brand)).toBe(0);
+    const age = () => pools[brand].query(
+      "UPDATE partner_webhook_deliveries SET updated_at_iso='2020-01-01T00:00:00Z' WHERE order_ref=$1",
+      [order.orderRef],
+    );
+    await age();
+    status = 202;
+    await Promise.all([worker.recover_pending(brand), restart().recover_pending(brand)]);
+    expect(calls[1]).toBe(calls[0]);
+    await worker.recover_pending(brand);
+    expect(calls).toHaveLength(3);
+    expect(calls[2]).toContain("-r2-cancelled:");
+    expect((await worker.create_order(brand, input)).isDuplicateClientRequest).toBe(true);
+    expect(await worker.recover_pending(brand)).toBe(0);
+    // Crash between durable claim and persisted HTTP result.
+    await pools[brand].query(
+      "UPDATE partner_webhook_deliveries SET state='PENDING' WHERE order_ref=$1 AND event_kind='STATUS_CHANGE'",
+      [order.orderRef],
+    );
+    expect(await worker.recover_pending(brand)).toBe(0);
+    await age();
+    status = 422;
+    expect(await restart().recover_pending(brand)).toBe(1);
+    expect(calls[3]).toBe(calls[2]);
+    await age();
+    expect(await restart().recover_pending(brand)).toBe(0);
+  });
+
+  it.skipIf(!isolated)("starts once, drains a missed cancellation and stops with the pools", async () => {
+    const pools = {
+      partner_a: create_partner_pg_pool({ connectionString: PARTNER_A_URL }),
+      partner_b: create_partner_pg_pool({ connectionString: PARTNER_B_URL }),
+    };
+    const sent: string[] = [];
+    const service = new PgPartnerStore({
+      pools, mode: "live", maxAutoRetries: 0,
+      transport: { async send_webhook(msg) {
+        sent.push(msg.deliveryId);
+        const ok = sent.length > 1;
+        return { ok, httpStatus: ok ? 202 : 429, rawEventId: null,
+          retryAfterSeconds: ok ? null : 180, errorMessage: null };
+      } },
+    });
+    try {
+      const { order } = await service.create_order("partner_a", {
+        tenantId: SHARED_ORDURA_IDS.tenantRaydan,
+        branchId: SHARED_ORDURA_IDS.branchSanaaHadda,
+        clientRequestId: crypto.randomUUID(),
+        selections: [{ canonicalMenuItemId: SHARED_ORDURA_IDS.itemBurmah, quantity: 1, modifierIds: [] }],
+      });
+      const age = (seconds: number) => poolA.query(
+        "UPDATE partner_webhook_deliveries SET updated_at_iso=$2 WHERE order_ref=$1",
+        [order.orderRef, new Date(Date.now() - seconds * 1000).toISOString()],
+      );
+      await age(90);
+      expect(await service.recover_pending("partner_a")).toBe(0);
+      await service.update_order_status("partner_a", order.orderRef, "CANCELLED");
+      await age(200);
+      expect(await service.recover_pending("partner_a")).toBe(1);
+      expect(sent[1]).toBe(sent[0]);
+      service.start_recovery();
+      service.start_recovery();
+      await vi.waitFor(() => expect(sent).toHaveLength(3), { timeout: 3000 });
+    } finally {
+      await service.close();
+    }
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toMatch(/-r2-cancelled$/);
+    expect(await service.recover_pending("partner_a")).toBe(0);
   });
 
   it("isolates Partner A and Partner B databases physically, prevents cross-customer/cross-brand access, persists across BFF restarts, and handles concurrent idempotency", async () => {

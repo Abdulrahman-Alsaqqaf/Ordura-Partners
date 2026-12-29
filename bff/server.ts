@@ -970,6 +970,7 @@ if (isDirectEntry) {
     const server = create_partner_sim_server({ store });
     const summary = store.get_status_summary();
     server.listen(port, host, () => {
+      if (store instanceof PgPartnerStore) store.start_recovery();
       console.log(
         `[Ordura-Partners BFF] Listening on http://${host}:${port} | mode=${summary.mode} | storage=${summary.storage} | partner_a_signer=${summary.orduraConfigured.partner_a} | partner_b_signer=${summary.orduraConfigured.partner_b}`,
       );
