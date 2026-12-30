@@ -811,7 +811,9 @@ export class BffHttpPartnerApiClient implements PartnerApiClient {
           ? body.detail
           : typeof body.error === "string"
             ? body.error
-            : `HTTP_${res.status}`,
+            : res.status >= 500
+              ? "الخدمة لا تستجيب حالياً. انتظر نصف دقيقة ثم أعد المحاولة."
+              : "تعذّر تنفيذ الطلب. أعد المحاولة.",
       );
     }
     return body as T;
