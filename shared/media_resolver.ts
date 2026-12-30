@@ -1,12 +1,14 @@
 import type { PartnerCatalogItem, PartnerRestaurant } from "./models";
+import { RESTAURANT_MEDIA, type RestaurantMedia } from "./restaurant_media";
 
 /**
- * Local illustrative food-photography resolver for Partner A (وصّلي) & Partner B (لقمة).
+ * Picture resolver for Partner A (وصّلي) & Partner B (لقمة).
  *
  * Priority rule:
- * 1. Always return any non-empty image URL synced from ORDURA (`menu_item_display_metadata`) verbatim.
- * 2. When missing/null, fall back to a matching local `/images/*.jpg` illustrative food photo
- *    bundled in `public/images/` (ZERO external URLs, offline PWA-safe, NOT official brand logos).
+ * 1. A picture synced from ORDURA (`menu_item_display_metadata`) wins, verbatim.
+ * 2. Then the restaurant's own set in `restaurant_media.ts`. It also beats a stored `/images/*`
+ *    path, which is only ever a generic placeholder.
+ * 3. Then a generic `/images/*.jpg` photo that fits the kind of food.
  */
 
 function normalize_ar(raw: string | null | undefined): string {
@@ -24,6 +26,22 @@ function clean_url(url: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+const MEDIA_BY_NAME: ReadonlyMap<string, RestaurantMedia> = new Map(
+  Object.entries(RESTAURANT_MEDIA).map(([name, media]) => [normalize_ar(name), media]),
+);
+
+const DISH_PHOTO_BY_NAME: ReadonlyMap<string, string> = new Map(
+  Object.values(RESTAURANT_MEDIA).flatMap((media) =>
+    Object.entries(media.dishes).map(
+      ([dish, file]) => [normalize_ar(dish), `/media/${media.slug}/${file}.webp`] as const,
+    ),
+  ),
+);
+
+function is_placeholder(url: string): boolean {
+  return url.startsWith("/images/");
+}
+
 const DEFAULT_FOOD_IMAGE = "/images/feast_cover.jpg";
 
 export function resolve_restaurant_cover(
@@ -32,6 +50,9 @@ export function resolve_restaurant_cover(
   },
 ): string {
   const explicit = clean_url(restaurant.coverImage);
+  if (explicit && !is_placeholder(explicit)) return explicit;
+  const media = MEDIA_BY_NAME.get(normalize_ar(restaurant.nameAr));
+  if (media) return `/media/${media.slug}/cover.webp`;
   if (explicit) return explicit;
 
   const text = normalize_ar(`${restaurant.nameAr} ${restaurant.cuisineAr}`);
@@ -68,32 +89,14 @@ export function resolve_restaurant_cover(
   return DEFAULT_FOOD_IMAGE;
 }
 
+/** The restaurant's own logo, or null. A dish photo is never shown as a logo. */
 export function resolve_restaurant_logo(
-  restaurant: Pick<PartnerRestaurant, "nameAr" | "cuisineAr"> & {
-    readonly logoImage?: string | null;
-    readonly coverImage?: string | null;
-  },
-): string {
+  restaurant: Pick<PartnerRestaurant, "nameAr"> & { readonly logoImage?: string | null },
+): string | null {
   const explicit = clean_url(restaurant.logoImage);
-  if (explicit) return explicit;
-
-  const text = normalize_ar(`${restaurant.nameAr} ${restaurant.cuisineAr}`);
-  if (text.includes("داونتاون") || text.includes("عصائر") || text.includes("كافيه")) {
-    return "/images/adani_coffee.jpg";
-  }
-  if (text.includes("باستري") || text.includes("بيتزا") || text.includes("الشيباني")) {
-    return "/images/pasta_appetizers.jpg";
-  }
-  if (text.includes("شوايه") || text.includes("فحم")) {
-    return "/images/yemeni_mandi.jpg";
-  }
-  if (text.includes("القلعه") || text.includes("زربيان")) {
-    return "/images/yemeni_saltah.jpg";
-  }
-  if (text.includes("المذاق") || text.includes("حازم") || text.includes("شاورما")) {
-    return "/images/crispy_chicken.jpg";
-  }
-  return resolve_restaurant_cover(restaurant);
+  if (explicit && !is_placeholder(explicit)) return explicit;
+  const media = MEDIA_BY_NAME.get(normalize_ar(restaurant.nameAr));
+  return media?.hasLogo ? `/media/${media.slug}/logo.webp` : null;
 }
 
 export function resolve_item_image(
@@ -102,6 +105,9 @@ export function resolve_item_image(
   },
 ): string {
   const explicit = clean_url(item.imageUrl);
+  if (explicit && !is_placeholder(explicit)) return explicit;
+  const photo = DISH_PHOTO_BY_NAME.get(normalize_ar(item.nameAr));
+  if (photo) return photo;
   if (explicit) return explicit;
 
   const name = normalize_ar(item.nameAr);

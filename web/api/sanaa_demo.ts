@@ -13,7 +13,6 @@ export function create_sanaa_showcase(brand: PartnerBrandKey) {
       nameAr: source.name,
       cuisineAr: source.cuisine,
       descriptionAr: `${source.cuisine} في ${district}، صنعاء.`,
-      coverImage: "/images/feast_cover.jpg",
       cityAr: "صنعاء",
       areaAr: district,
       isDemoUnofficial: true,

@@ -7,6 +7,7 @@ import {
   resolve_item_image,
   resolve_restaurant_cover,
 } from "../../shared/media_resolver";
+import { RestaurantLogo } from "./restaurant_logo";
 import { format_yer_display, resolve_effective_item_pricing } from "../../shared/pricing";
 
 interface RestaurantDetailViewProps {
@@ -44,7 +45,7 @@ export function RestaurantDetailView({
         .sort((a, b) => Number(b.isPopular ?? false) - Number(a.isPopular ?? false)),
     [visibleItems, selectedCategory],
   );
-  // The illustrative photos are few. One photo on one dish is honest, the same photo on five is not.
+  // One photo on one dish is honest, the same photo on five is not.
   const itemsWithPhoto = useMemo(() => {
     const seen = new Set([resolve_restaurant_cover(restaurant)]);
     const ids = new Set<string>();
@@ -86,16 +87,19 @@ export function RestaurantDetailView({
         </div>
 
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 p-4 sm:p-6">
-          <div className="min-w-0 space-y-1">
-            <h2 className="text-2xl font-bold sm:text-3xl">{restaurant.nameAr}</h2>
-            <p className="max-w-[60ch] text-sm leading-relaxed" style={{ color: "var(--p-text-secondary)" }}>
-              {restaurant_subtitle(restaurant)}
-            </p>
-            {activePromoCount > 0 && (
-              <p className="text-sm font-bold" style={{ color: "var(--p-promo-badge)" }}>
-                عرض اليوم على {count_items_ar(activePromoCount)}
+          <div className="flex min-w-0 items-center gap-4">
+            <RestaurantLogo restaurant={restaurant} className="size-20 rounded-2xl sm:size-24" />
+            <div className="min-w-0 space-y-1">
+              <h2 className="text-2xl font-bold sm:text-3xl">{restaurant.nameAr}</h2>
+              <p className="max-w-[60ch] text-sm leading-relaxed" style={{ color: "var(--p-text-secondary)" }}>
+                {restaurant_subtitle(restaurant)}
               </p>
-            )}
+              {activePromoCount > 0 && (
+                <p className="text-sm font-bold" style={{ color: "var(--p-promo-badge)" }}>
+                  عرض اليوم على {count_items_ar(activePromoCount)}
+                </p>
+              )}
+            </div>
           </div>
           <dl className="flex flex-wrap gap-x-7 gap-y-2 text-sm">
             {[
