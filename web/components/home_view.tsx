@@ -296,6 +296,7 @@ export function HomeView({
             <img
               src={resolve_restaurant_cover(restaurant)}
               alt={restaurant.nameAr}
+              style={{ viewTransitionName: `cover-${restaurant.tenantId}` }}
               className="h-full w-full object-cover transition duration-300 motion-safe:group-hover:scale-[1.03]"
             />
             {(hasLivePromo || restaurant.promoTagAr) && (
@@ -349,6 +350,7 @@ export function HomeView({
           <img
             src={resolve_restaurant_cover(restaurant)}
             alt={restaurant.nameAr}
+            style={{ viewTransitionName: `cover-${restaurant.tenantId}` }}
             className="h-full w-full object-cover transition duration-300 motion-safe:group-hover:scale-[1.03]"
           />
           {restaurant.ratingDemo && (
@@ -467,8 +469,8 @@ export function HomeView({
   return (
     <section className="space-y-5" aria-label={initialSearchMode ? "البحث عن مطاعم وأصناف" : "الرئيسية"}>
       {/* Compact Search & Location Bar */}
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <div className="partner-surface partner-search focus-within:ring-2 focus-within:ring-current flex min-h-12 flex-1 items-center gap-2 rounded-2xl px-3.5 py-2.5 shadow-xs">
+      <div className="flex gap-2">
+        <div className="partner-surface partner-search focus-within:ring-2 focus-within:ring-current flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-2xl px-3.5 py-2.5 shadow-xs">
           <Search className="h-4 w-4 shrink-0 opacity-55" aria-hidden="true" />
           <input
             type="search"
@@ -483,10 +485,13 @@ export function HomeView({
         <button
           type="button"
           onClick={onOpenLocation}
-          className="partner-surface inline-flex lg:hidden min-h-11 items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-bold shadow-xs hover:bg-black/[0.02]"
+          className="partner-surface inline-flex shrink-0 lg:hidden min-h-11 items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-bold shadow-xs hover:bg-black/[0.02]"
         >
           <MapPin className="h-4 w-4" style={{ color: "var(--p-action)" }} aria-hidden="true" />
-          <span>{SERVICE_CITY} · {selectedArea}</span>
+          <span className="max-w-24 truncate">
+            <span className="sr-only">{SERVICE_CITY}، </span>
+            {selectedArea}
+          </span>
         </button>
       </div>
 
@@ -523,7 +528,10 @@ export function HomeView({
       )}
 
       {/* Brand-specific ordered sections (NO duplicated codebase!) */}
-      {brand.layout.homeSectionsOrder.map((sec) => sectionsMap[sec]?.())}
+      {brand.layout.homeSectionsOrder
+        // Someone who is searching wants results, not the banner.
+        .filter((sec) => sec !== "promo_banner" || !(initialSearchMode || searchQuery.trim()))
+        .map((sec) => sectionsMap[sec]?.())}
     </section>
   );
 }

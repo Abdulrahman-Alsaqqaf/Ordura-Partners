@@ -60,6 +60,7 @@ export function RestaurantDetailView({
           <img
             src={resolve_restaurant_cover(restaurant)}
             alt={restaurant.nameAr}
+            style={{ viewTransitionName: `cover-${restaurant.tenantId}` }}
             className="h-full w-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
@@ -119,7 +120,7 @@ export function RestaurantDetailView({
         </div>
 
         {/* Branch Selector */}
-        {restaurant.branches.length > 0 && (
+        {restaurant.branches.length > 1 && (
           <div
             className="flex flex-wrap items-center gap-2 border-t px-4 py-3 text-xs"
             style={{ borderColor: "var(--p-border)", backgroundColor: "var(--p-surface-subtle)" }}
@@ -182,8 +183,11 @@ export function RestaurantDetailView({
         </div>
       )}
 
-      {/* Sticky Category Tabs */}
-      <div className="no-scrollbar flex gap-2 overflow-x-auto py-1">
+      {/* Category tabs stay in reach while the menu scrolls */}
+      <div
+        className="no-scrollbar sticky top-[4.25rem] z-20 -mx-4 flex gap-2 overflow-x-auto px-4 py-2 md:max-lg:top-[7.75rem]"
+        style={{ backgroundColor: "var(--p-canvas)" }}
+      >
         {categories.map((cat) => (
           <button
             key={cat}
@@ -274,10 +278,9 @@ export function RestaurantDetailView({
                   disabled={!canOrder}
                   onClick={() => onQuickAdd(item)}
                   aria-label={`إضافة للسلة: ${item.nameAr}`}
-                  className="partner-btn-primary absolute right-1.5 bottom-1.5 inline-flex items-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-extrabold shadow-md"
+                  className="partner-btn-primary absolute right-1.5 bottom-1.5 grid size-11 place-items-center rounded-full border-2 border-white shadow-md"
                 >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{item.isAvailable ? "إضافة للسلة" : "غير متاح"}</span>
+                  <Plus className="size-5" aria-hidden="true" />
                 </button>
               </div>
             </article>

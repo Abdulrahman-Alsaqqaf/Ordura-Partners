@@ -98,11 +98,21 @@ export function PartnerHeader({
             <PartnerLogo brandKey={brand.key} alt={`شعار ${brand.nameAr}`} />
             <div>
               <h1 className="text-lg font-black tracking-tight">{brand.nameAr}</h1>
-              <p className="hidden text-[11px] sm:block" style={{ color: "var(--p-header-muted)" }}>
+              <p className="hidden text-[11px] sm:block lg:hidden xl:block" style={{ color: "var(--p-header-muted)" }}>
                 {brand.taglineAr}
               </p>
             </div>
           </button>
+
+          <nav
+            aria-label="أقسام التطبيق"
+            className="order-last hidden w-full items-center gap-1 border-t border-white/20 pt-2.5 md:flex lg:order-none lg:w-auto lg:border-0 lg:pt-0"
+          >
+            {navBtn("home", "المطاعم", Home)}
+            {navBtn("search", "البحث", Search)}
+            {navBtn("orders", orderCount > 0 ? `طلباتي (${orderCount})` : "طلباتي", Truck)}
+            {navBtn("profile", "حسابي والعناوين", User)}
+          </nav>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -163,23 +173,13 @@ export function PartnerHeader({
               style={{ color: "var(--p-primary-ink)" }}
             >
               <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-              <span>السلة ({cartItemCount})</span>
+              <span key={cartItemCount} className="partner-bump">السلة ({cartItemCount})</span>
               {cartTotalMinor > 0 && (
                 <span className="tabular-nums">· {format_yer_display(cartTotalMinor)}</span>
               )}
             </button>
           </div>
         </div>
-
-        <nav
-          aria-label="أقسام التطبيق"
-          className="mx-auto mt-2.5 hidden max-w-[70rem] flex-wrap items-center gap-1.5 border-t border-white/20 pt-2.5 md:flex"
-        >
-          {navBtn("home", "الرئيسية والمطاعم", Home)}
-          {navBtn("search", "البحث", Search)}
-          {navBtn("orders", `طلباتي (${orderCount})`, Truck)}
-          {navBtn("profile", "حسابي والعناوين", User)}
-        </nav>
       </div>
     </header>
   );
