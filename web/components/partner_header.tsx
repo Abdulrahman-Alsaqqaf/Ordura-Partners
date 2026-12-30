@@ -94,7 +94,7 @@ export function PartnerHeader({
             <PartnerLogo brandKey={brand.key} alt={`شعار ${brand.nameAr}`} />
             <div>
               <h1 className="text-lg font-bold">{brand.nameAr}</h1>
-              <p className="hidden text-[11px] sm:block lg:hidden xl:block" style={{ color: "var(--p-header-muted)" }}>
+              <p className="hidden text-[11px] sm:block lg:hidden" style={{ color: "var(--p-header-muted)" }}>
                 {brand.taglineAr}
               </p>
             </div>
