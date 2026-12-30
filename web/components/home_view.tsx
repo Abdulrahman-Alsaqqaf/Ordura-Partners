@@ -1,3 +1,4 @@
+import { count_items_ar } from "../plural_ar";
 import { ArrowLeft, Clock, MapPin, Search, Star, Tag } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { PartnerBrandConfig } from "../../shared/brands";
@@ -323,7 +324,7 @@ export function HomeView({
             </p>
             <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--p-border)] pt-3 text-xs font-semibold" style={{ color: "var(--p-text-secondary)" }}>
               <span className="tabular-nums">التوصيل: {format_yer_display(restaurant.deliveryFeeMinor)}</span>
-              <span>{itemCount} صنف</span>
+              <span>{count_items_ar(itemCount)}</span>
               <span className={restaurant.isOpen === false
                 ? "rounded-full bg-stone-100 px-2 py-1 text-stone-700"
                 : "rounded-full bg-emerald-50 px-2 py-1 text-emerald-800"}>

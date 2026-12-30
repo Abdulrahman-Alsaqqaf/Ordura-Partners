@@ -698,12 +698,12 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
 
       {client?.mode === "bff" && (
         <p className="mx-auto max-w-6xl px-4 py-2 text-sm font-semibold" role="status">
-          تجربة متصلة · تصل الطلبات إلى كاشير تجريبي لكل مطعم، دون توصيل فعلي أو تحصيل أموال.
+          يصل طلبك إلى كاشير المطعم مباشرة. خدمة التوصيل لم تبدأ بعد، فلن يُوصَّل الطلب ولن يُطلب منك أي مبلغ.
         </p>
       )}
       {import.meta.env.PROD && client?.mode === "local" && (
         <p className="mx-auto max-w-6xl px-4 py-2 text-sm font-semibold" role="status">
-          نسخة تجريبية · يُحفظ الطلب على جهازك فقط ولا يُرسل للمطعم.
+          الطلبات محفوظة على جهازك فقط ولا تصل إلى المطعم حالياً.
         </p>
       )}
 

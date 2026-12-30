@@ -1,3 +1,4 @@
+import { count_items_ar } from "../plural_ar";
 import { useMemo, useState } from "react";
 import { Clock, Plus, Sparkles, Tag } from "lucide-react";
 import type {
@@ -164,7 +165,7 @@ export function MenuView({
           {activePromoCount > 0 ? (
             <span className="partner-promo-badge inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>عروض نشطة على {activePromoCount} صنف في هذه القناة</span>
+              <span>عروض نشطة على {count_items_ar(activePromoCount)}</span>
             </span>
           ) : (
             <span className="text-xs" style={{ color: "var(--p-text-secondary)" }}>

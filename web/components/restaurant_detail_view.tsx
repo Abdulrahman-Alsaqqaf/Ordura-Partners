@@ -1,3 +1,4 @@
+import { count_items_ar } from "../plural_ar";
 import { ArrowRight, Clock, Plus, Sparkles, Star, Tag } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { PartnerCatalogItem, PartnerPromotion, PartnerRestaurant } from "../../shared/models";
@@ -111,7 +112,7 @@ export function RestaurantDetailView({
           {activePromoCount > 0 && (
             <span className="partner-promo-badge inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>عروض نشطة على {activePromoCount} صنف</span>
+              <span>عروض نشطة على {count_items_ar(activePromoCount)}</span>
             </span>
           )}
         </div>
