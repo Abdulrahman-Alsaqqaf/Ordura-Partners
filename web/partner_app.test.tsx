@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SHARED_ORDURA_IDS } from "../shared/seed_catalog";
@@ -33,7 +33,7 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     window.localStorage.setItem("partner_location_partner_a", JSON.stringify({ city: "عدن", area: "كريتر" }));
     render(<PartnerApp client={client} initialBrand="partner_a" />);
 
-    expect(await screen.findByText("المطاعم (3)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("restaurant-count")).toHaveTextContent(/^3$/));
     expect(screen.getByRole("heading", { name: "وصّلي" })).toBeInTheDocument();
     expect(screen.queryByText(/تجريبي/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Demo/i)).not.toBeInTheDocument();
@@ -44,25 +44,25 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     expect(screen.queryByText("شعلة برجر")).not.toBeInTheDocument();
     expect(screen.getByText("فرن سما الإيطالي")).toBeInTheDocument();
 
-    const searchInput = screen.getByPlaceholderText(/ابحث عن مطعم أو وجبة/);
+    const searchInput = screen.getByLabelText("البحث عن مطعم أو وجبة");
     await user.type(searchInput, "بِيتـزا مارجريتا");
     expect(await screen.findByText("بيتزا مارجريتا كلاسيك")).toBeInTheDocument();
     await user.clear(searchInput);
 
-    const locBtns = screen.getAllByRole("button", { name: /صنعاء · كل المناطق/ });
+    const locBtns = screen.getAllByRole("button", { name: /صنعاء، كل المناطق/ });
     await user.click(locBtns[0]!);
     const locDialog = await screen.findByRole("dialog", { name: "اختيار المدينة والمنطقة" });
     expect(within(locDialog).queryByRole("button", { name: /عدن|تعز|المكلا|كل المدن/ })).not.toBeInTheDocument();
     await user.click(within(locDialog).getByRole("button", { name: "حي حدة" }));
     await user.click(within(locDialog).getByRole("button", { name: "تأكيد الموقع" }));
-    expect(await screen.findByText("المطاعم (1)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("restaurant-count")).toHaveTextContent(/^1$/));
     expect(screen.getByText("مطابخ دار حضرموت")).toBeInTheDocument();
   });
 
   it("renders Luqmah (Partner B) cleanly without Sufrah Aden or Demo terminology", async () => {
     const client = new LocalBrowserPartnerApiClient();
     render(<PartnerApp client={client} initialBrand="partner_b" />);
-    expect(await screen.findByText("المطاعم (3)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("restaurant-count")).toHaveTextContent(/^3$/));
     expect(screen.getByRole("heading", { name: "لقمة" })).toBeInTheDocument();
     expect(screen.queryByText(/سفرة عدن/)).not.toBeInTheDocument();
     expect(screen.queryByText(/تجريبي/)).not.toBeInTheDocument();
@@ -77,7 +77,7 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     await user.click(within(burmahCard).getByRole("button", { name: /^برمة لحم بلدي/ }));
     const modal = await screen.findByRole("dialog", { name: "تفاصيل برمة لحم بلدي" });
     await user.click(within(modal).getByText("خبز ملوج إضافي"));
-    await user.click(within(modal).getByRole("button", { name: /أضف إلى السلة · 6,100 ر.ي/ }));
+    await user.click(within(modal).getByRole("button", { name: /أضف إلى السلة، 6,100 ر.ي/ }));
     unmount();
 
     // Reopen app: cart MUST still be restored with 1 item!
@@ -87,7 +87,7 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     expect(screen.getByTestId("cart-grand-total")).toHaveTextContent("6,900 ر.ي");
 
     await user.type(
-      screen.getByPlaceholderText(/المدينة — المنطقة — اسم الشارع/),
+      screen.getByPlaceholderText(/المدينة، المنطقة، اسم الشارع/),
       "صنعاء — حي حدة — شارع المطاعم",
     );
     await user.click(screen.getByRole("button", { name: /تأكيد وإرسال الطلب/ }));
@@ -188,44 +188,44 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     });
 
     render(<PartnerApp client={client} initialBrand="partner_a" />);
-    expect(await screen.findByText("المطاعم (7)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("restaurant-count")).toHaveTextContent(/^7$/));
 
     // Quick category: بيتزا -> باستري بايونير
     await user.click(screen.getByRole("button", { name: "بيتزا" }));
-    expect(await screen.findByText("المطاعم (1)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("restaurant-count")).toHaveTextContent(/^1$/));
     expect(screen.getByText("باستري بايونير")).toBeInTheDocument();
 
     // Quick category: مشويات -> شواية الطازج
     await user.click(screen.getByRole("button", { name: "مشويات" }));
-    expect(await screen.findByText("المطاعم (1)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("restaurant-count")).toHaveTextContent(/^1$/));
     expect(screen.getByText("شواية الطازج")).toBeInTheDocument();
 
     // Quick category: يمني ومندي -> مطعم القلعة & المذاق الراقي
     await user.click(screen.getByRole("button", { name: "يمني ومندي" }));
-    expect(await screen.findByText("المطاعم (2)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("restaurant-count")).toHaveTextContent(/^2$/));
     expect(screen.getByText("مطعم القلعة")).toBeInTheDocument();
     expect(screen.getByText("المذاق الراقي")).toBeInTheDocument();
 
     // Quick category: برجر -> الشيباني جولدن & مطعم حازم
     await user.click(screen.getByRole("button", { name: "برجر" }));
-    expect(await screen.findByText("المطاعم (2)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("restaurant-count")).toHaveTextContent(/^2$/));
     expect(screen.getByText("الشيباني جولدن")).toBeInTheDocument();
     expect(screen.getByText("مطعم حازم")).toBeInTheDocument();
 
     // Quick category: كافيه -> داونتاون
     await user.click(screen.getByRole("button", { name: "كافيه" }));
-    expect(await screen.findByText("المطاعم (1)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("restaurant-count")).toHaveTextContent(/^1$/));
     expect(screen.getByText("داونتاون")).toBeInTheDocument();
 
     // Reset category to الكل and filter location to حي حدة -> باستري بايونير & شواية الطازج
     await user.click(screen.getByRole("button", { name: "الكل", pressed: false }));
-    expect(await screen.findByText("المطاعم (7)")).toBeInTheDocument();
-    const locBtns = screen.getAllByRole("button", { name: /صنعاء · كل المناطق/ });
+    await waitFor(() => expect(screen.getByTestId("restaurant-count")).toHaveTextContent(/^7$/));
+    const locBtns = screen.getAllByRole("button", { name: /صنعاء، كل المناطق/ });
     await user.click(locBtns[0]!);
     const locDialog = await screen.findByRole("dialog", { name: "اختيار المدينة والمنطقة" });
     await user.click(within(locDialog).getByRole("button", { name: "حي حدة" }));
     await user.click(within(locDialog).getByRole("button", { name: "تأكيد الموقع" }));
-    expect(await screen.findByText("المطاعم (2)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("restaurant-count")).toHaveTextContent(/^2$/));
     expect(screen.getByText("باستري بايونير")).toBeInTheDocument();
     expect(screen.getByText("شواية الطازج")).toBeInTheDocument();
   });

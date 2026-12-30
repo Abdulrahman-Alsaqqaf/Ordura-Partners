@@ -43,7 +43,7 @@ export function LocationModal({
         <div className="flex items-center justify-between gap-2 pb-3 border-b" style={{ borderColor: "var(--p-border)" }}>
           <div className="flex items-center gap-2">
             <MapPin className="h-5 w-5" style={{ color: "var(--p-primary)" }} aria-hidden="true" />
-            <h2 className="text-base font-extrabold">اختر المدينة والمنطقة</h2>
+            <h2 className="text-base font-bold">اختر المدينة والمنطقة</h2>
           </div>
           <button type="button" onClick={onClose} aria-label="إغلاق" className="rounded-lg p-1.5 hover:bg-black/5">
             <X className="h-5 w-5" aria-hidden="true" />
@@ -62,7 +62,7 @@ export function LocationModal({
                   type="button"
                   onClick={() => setArea(entry)}
                   aria-pressed={area === entry}
-                  className="rounded-full border px-3 py-1.5 text-xs font-semibold transition"
+                  className="rounded-xl border px-3 py-1.5 text-xs font-semibold transition"
                   style={
                     area === entry
                       ? { backgroundColor: "var(--p-primary-soft)", borderColor: "var(--p-primary)", color: "var(--p-primary-ink)" }

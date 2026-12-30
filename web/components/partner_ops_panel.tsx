@@ -1,4 +1,4 @@
-import { ShieldCheck, Sparkles, ToggleLeft, ToggleRight } from "lucide-react";
+import { ShieldCheck, ToggleLeft, ToggleRight } from "lucide-react";
 import type { PartnerBrandConfig } from "../../shared/brands";
 import type {
   InboundSyncAuditEntry,
@@ -42,14 +42,13 @@ export function PartnerOpsPanel({
       <div className="partner-promo-card space-y-3 rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5" aria-hidden="true" />
-            <h2 className="text-base font-extrabold">
+            <h2 className="text-base font-bold">
               اختبار مزامنة العروض الموجهة (المثال الإلزامي لـ WS-3)
             </h2>
           </div>
           <span className="inline-flex items-center gap-2">
             <OrduraBrandBadge tone="dark" compact />
-            <span className="partner-promo-badge rounded-full px-3 py-0.5 text-xs font-bold">
+            <span className="partner-promo-badge rounded-xl px-3 py-0.5 text-xs font-bold">
               Restaurant Dashboard → ORDURA → Partner Sync → Partner App
             </span>
           </span>
@@ -101,8 +100,8 @@ export function PartnerOpsPanel({
         <div className="partner-surface space-y-3 rounded-2xl p-5">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-            <h3 className="text-sm font-extrabold">
-              مصفوفة قدرات الشريك (Partner Capability Profile) — {brand.nameAr}
+            <h3 className="text-sm font-bold">
+              مصفوفة قدرات الشريك (Partner Capability Profile)، {brand.nameAr}
             </h3>
           </div>
           <dl className="grid grid-cols-2 gap-2.5 text-xs">
@@ -123,7 +122,7 @@ export function PartnerOpsPanel({
             <div className="partner-surface-subtle rounded-xl p-3">
               <dt style={{ color: "var(--p-text-secondary)" }}>حد الدفعة / معدل الإرسال</dt>
               <dd className="mt-1 tabular-nums font-bold">
-                {brand.capabilities.maxBatchSize} صنف · {brand.capabilities.outboundRateLimitRpm} طلب/دقيقة
+                {brand.capabilities.maxBatchSize} صنف، {brand.capabilities.outboundRateLimitRpm} طلب/دقيقة
               </dd>
             </div>
           </dl>
@@ -134,7 +133,7 @@ export function PartnerOpsPanel({
 
         {/* Live Item Sync Controls for Active Brand */}
         <div className="partner-surface space-y-3 rounded-2xl p-5">
-          <h3 className="text-sm font-extrabold">
+          <h3 className="text-sm font-bold">
             محاكاة تحديث الأصناف والأسعار والتوفر على {brand.nameAr}
           </h3>
           <div className="space-y-2">
@@ -195,8 +194,8 @@ export function PartnerOpsPanel({
 
       {/* Inbound Sync Audit Log */}
       <div className="partner-surface space-y-3 rounded-2xl p-5">
-        <h3 className="text-sm font-extrabold">
-          سجل مزامنة الشريك الواردة (Inbound Sync Audit Log) — {brand.nameAr}
+        <h3 className="text-sm font-bold">
+          سجل مزامنة الشريك الواردة (Inbound Sync Audit Log)، {brand.nameAr}
         </h3>
         {syncAuditLog.length === 0 ? (
           <p className="text-xs" style={{ color: "var(--p-text-secondary)" }}>

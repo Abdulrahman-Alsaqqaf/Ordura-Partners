@@ -1,9 +1,15 @@
 /* Partner B: لقمة (Luqmah) — Fresh Green & White */
 .brand-partner-b {
+  font-family: "Readex Pro", "Segoe UI", Tahoma, Arial, sans-serif;
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.875rem;
+  --radius-3xl: 1rem;
+  /* Cards sit flat on the page. Only sheets and the toast float. */
+  --shadow-xs: 0 0 #0000;
   --p-canvas: #f4fbf7;
   --p-surface: #ffffff;
   --p-surface-subtle: #e8f6ee;
-  --p-border: #b7e4c7;
+  --p-border: #cfe3d7;
   --p-header-bg: #047857;
   --p-header-text: #ffffff;
   --p-header-muted: #d1fae5;
@@ -22,6 +28,5 @@
   --p-disclaimer-bg: #fef9c3;
   --p-disclaimer-border: #facc15;
   --p-disclaimer-text: #713f12;
-  --p-banner-from: #065f46;
-  --p-banner-to: #044936;
+  --p-banner-to: #065f46;
 }

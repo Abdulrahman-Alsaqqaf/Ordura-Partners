@@ -1,5 +1,4 @@
-import { count_items_ar } from "../plural_ar";
-import { ArrowLeft, Clock, MapPin, Search, Star, Tag } from "lucide-react";
+import { MapPin, Search, Star } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { PartnerBrandConfig } from "../../shared/brands";
 import type { PartnerCatalogItem, PartnerPromotion, PartnerRestaurant } from "../../shared/models";
@@ -18,6 +17,11 @@ import {
 
 function searchText(text: string) {
   return text.trim().toLowerCase().replace(/[ـً-ٟ]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي");
+}
+
+/** "شاورما وساندويش في جولة الرويشان". The city is already in the header. */
+function restaurant_place(restaurant: Pick<PartnerRestaurant, "cuisineAr" | "areaAr" | "cityAr">): string {
+  return `${restaurant.cuisineAr} في ${restaurant.areaAr || restaurant.cityAr || SERVICE_CITY}`;
 }
 
 interface HomeViewProps {
@@ -136,67 +140,69 @@ export function HomeView({
     document.getElementById(id)?.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: "start" });
   };
 
+  const cheapestDelivery = restaurants.length > 0 ? Math.min(...restaurants.map((r) => r.deliveryFeeMinor)) : null;
+
   const renderBanner = () => (
-    <div
-      key="promo_banner"
-      className="partner-banner-gradient relative overflow-hidden rounded-3xl shadow-md"
-    >
-      <img
-        src="/images/feast_cover.jpg"
-        alt="أطباق يمنية شهية"
-        className="absolute inset-0 h-full w-full object-cover partner-banner-photo"
-      />
-      <div className="relative flex w-[82%] flex-col items-start gap-4 p-5 sm:w-2/3 sm:p-8">
-        <div className="max-w-xl space-y-1.5">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-0.5 text-[11px] font-bold backdrop-blur-xs">
-            <span>{brand.nameAr} · {brand.layout.promoBannerTitleAr}</span>
-          </span>
-          <h2 className="text-balance text-xl leading-snug font-black sm:text-3xl">
-            {brand.layout.promoBannerSubtitleAr}
-          </h2>
-          <p className="text-xs text-white/90 sm:text-sm">
-            {brand.layout.secondaryBannerSubtitleAr}
+    <div key="promo_banner" className="partner-banner flex flex-wrap items-end justify-between gap-x-10 gap-y-5 rounded-3xl p-6 sm:p-9">
+      <div>
+        <h2 className="max-w-[18ch] text-balance text-3xl leading-[1.4] font-bold sm:text-5xl sm:leading-[1.35]">
+          {brand.layout.promoBannerSubtitleAr}
+        </h2>
+        {cheapestDelivery !== null && (
+          <p className="mt-3 text-sm text-white/90 sm:text-base">
+            التوصيل من {format_yer_display(cheapestDelivery)}، والدفع عند الاستلام.
           </p>
-        </div>
-        <button
-          type="button"
-          data-testid="promo-banner-cta"
-          onClick={() => {
-            if (brand.layout.promoBannerCtaAction === "offers" && promoOffers.length > 0) {
-              scrollToSection("offers-section");
-              return;
-            }
-            setSearchQuery("");
-            setSelectedCategory("الكل");
-            setSortFilter("all");
-            scrollToSection("restaurants-section");
-          }}
-          className="inline-flex min-h-11 items-center gap-3 rounded-xl bg-white px-5 text-sm font-extrabold shadow-sm transition hover:bg-white/95"
-          style={{ color: "var(--p-action)" }}
-        >
-          {brand.layout.promoBannerCtaAr}
-          <ArrowLeft className="size-4" aria-hidden="true" />
-        </button>
+        )}
       </div>
+      <button
+        type="button"
+        data-testid="promo-banner-cta"
+        onClick={() => {
+          if (brand.layout.promoBannerCtaAction === "offers" && promoOffers.length > 0) {
+            scrollToSection("offers-section");
+            return;
+          }
+          setSearchQuery("");
+          setSelectedCategory("الكل");
+          setSortFilter("all");
+          scrollToSection("restaurants-section");
+        }}
+        className="min-h-12 rounded-xl bg-white px-6 text-sm font-bold hover:bg-white/95"
+        style={{ color: "var(--p-action)" }}
+      >
+        {brand.layout.promoBannerCtaAr}
+      </button>
     </div>
   );
 
-  const renderCategories = () => (
-    <div key="categories" className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-extrabold">التصنيفات السريعة</h2>
-        {selectedCategory !== "الكل" && (
+  // Each app picks its own way in: وصّلي by name, لقمة by picture.
+  const renderCategories = () =>
+    isHeroLarge ? (
+      <div
+        key="categories"
+        role="group"
+        aria-label="نوع الأكل"
+        className="no-scrollbar flex gap-6 overflow-x-auto border-b border-[var(--p-border)]"
+      >
+        {QUICK_FOOD_CATEGORIES.map((cat) => (
           <button
+            key={cat.key}
             type="button"
-            onClick={() => setSelectedCategory("الكل")}
-            className="text-xs font-bold"
-            style={{ color: "var(--p-action)" }}
+            aria-pressed={selectedCategory === cat.key}
+            onClick={() => setSelectedCategory(selectedCategory === cat.key ? "الكل" : cat.key)}
+            className="partner-tab"
           >
-            عرض الكل
+            {cat.label}
           </button>
-        )}
+        ))}
       </div>
-      <div className="no-scrollbar flex gap-3 overflow-x-auto py-1 lg:justify-between">
+    ) : (
+      <div
+        key="categories"
+        role="group"
+        aria-label="نوع الأكل"
+        className="no-scrollbar flex gap-4 overflow-x-auto p-1.5 lg:justify-between"
+      >
         {QUICK_FOOD_CATEGORIES.map((cat) => {
           const active = selectedCategory === cat.key;
           return (
@@ -205,32 +211,15 @@ export function HomeView({
               type="button"
               aria-pressed={active}
               onClick={() => setSelectedCategory(active ? "الكل" : cat.key)}
-              className="partner-category group flex w-20 lg:w-28 shrink-0 flex-col items-center gap-1.5 text-center"
+              className="partner-category flex w-18 shrink-0 flex-col items-center gap-2.5 text-center lg:w-24"
             >
-              <div
-                className="size-16 lg:size-20 overflow-hidden rounded-2xl border-2 bg-white shadow-xs transition motion-safe:group-hover:scale-[1.03]"
-                style={{
-                  borderColor: active ? "var(--p-action)" : "var(--p-border)",
-                }}
-              >
-                <img
-                  src={cat.image}
-                  alt=""
-                  className="h-full w-full object-cover"
-                />
-              </div>
-              <span
-                className="text-xs font-bold leading-tight"
-                style={{ color: active ? "var(--p-action)" : "var(--p-text-primary)" }}
-              >
-                {cat.label}
-              </span>
+              <img src={cat.image} alt="" className="size-16 rounded-full object-cover lg:size-20" />
+              <span className={`text-sm leading-tight ${active ? "font-bold" : ""}`}>{cat.label}</span>
             </button>
           );
         })}
       </div>
-    </div>
-  );
+    );
 
   const renderOffers = () => {
     if (promoOffers.length === 0) {
@@ -238,10 +227,7 @@ export function HomeView({
     }
     return (
       <div key="offers" id="offers-section" className="scroll-mt-24 space-y-3">
-        <div className="flex items-center gap-2">
-          <Tag className="h-4 w-4" style={{ color: "var(--p-promo-badge)" }} aria-hidden="true" />
-          <h2 className="text-base font-extrabold">عروض {brand.nameAr}</h2>
-        </div>
+        <h2 className="text-xl font-bold">عروض اليوم</h2>
         <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
           {promoOffers.map((offer) => (
             <button
@@ -256,13 +242,13 @@ export function HomeView({
                 className="h-16 w-16 shrink-0 rounded-xl object-cover"
               />
               <div className="min-w-0 flex-1 space-y-0.5">
-                <span className="partner-promo-badge inline-block rounded-full px-2 py-0.5 text-[10px] font-bold">
+                <span className="inline-block text-xs font-bold">
                   {offer.badgeAr}
                 </span>
-                <p className="truncate text-xs font-extrabold">{offer.item.nameAr}</p>
+                <p className="truncate text-xs font-bold">{offer.item.nameAr}</p>
                 <p className="truncate text-xs lg:text-sm opacity-80">{offer.restaurant.nameAr}</p>
                 <div className="flex items-center gap-1.5 text-xs">
-                  <span className="tabular-nums font-black">
+                  <span className="tabular-nums font-bold">
                     {format_yer_display(offer.effectivePriceMinor)}
                   </span>
                   <span className="tabular-nums text-[10px] line-through opacity-60">
@@ -277,8 +263,27 @@ export function HomeView({
     );
   };
 
+  const renderRating = (restaurant: PartnerRestaurant) =>
+    restaurant.ratingDemo ? (
+      <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold tabular-nums">
+        {restaurant.ratingDemo.toFixed(1)}
+        <Star className="size-3.5 fill-current" style={{ color: "var(--p-action)" }} aria-label="من 5" />
+      </span>
+    ) : null;
+
+  const renderTerms = (restaurant: PartnerRestaurant) => (
+    <p className="text-sm tabular-nums">
+      {restaurant.isOpen === false ? (
+        <strong>مغلق الآن</strong>
+      ) : (
+        <>
+          خلال {restaurant.estimatedMinutes} دقيقة، والتوصيل {format_yer_display(restaurant.deliveryFeeMinor)}
+        </>
+      )}
+    </p>
+  );
+
   const renderRestaurantCard = (restaurant: PartnerRestaurant) => {
-    const itemCount = (catalogs[restaurant.tenantId] ?? []).length;
     const restPromos = promotions[restaurant.tenantId] ?? [];
     const hasLivePromo = restPromos.some((p) => p.isActive);
 
@@ -290,48 +295,29 @@ export function HomeView({
           type="button"
           data-testid={`restaurant-card-${restaurant.tenantId}`}
           onClick={() => onOpenRestaurant(restaurant.tenantId)}
-          className="partner-surface group flex flex-col overflow-hidden rounded-3xl text-right shadow-xs transition motion-safe:hover:-translate-y-0.5 hover:shadow-md"
+          className="partner-surface group flex flex-col overflow-hidden rounded-3xl text-right shadow-xs transition"
         >
-          <div className="relative h-44 w-full overflow-hidden bg-slate-100">
+          <div className="relative h-48 w-full overflow-hidden bg-slate-100">
             <img
               src={resolve_restaurant_cover(restaurant)}
               alt={restaurant.nameAr}
               style={{ viewTransitionName: `cover-${restaurant.tenantId}` }}
               className="h-full w-full object-cover transition duration-300 motion-safe:group-hover:scale-[1.03]"
             />
-            {(hasLivePromo || restaurant.promoTagAr) && (
-              <span className="partner-promo-badge absolute top-3 right-3 rounded-full px-2.5 py-1 text-[11px] font-extrabold shadow">
-                {hasLivePromo ? "عرض خاص" : restaurant.promoTagAr}
-              </span>
+            {hasLivePromo && (
+              <span className="partner-promo-badge absolute top-0 right-0 px-3 py-1.5 text-xs font-bold">عرض اليوم</span>
             )}
-            <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-extrabold text-slate-900 shadow">
-              <Clock className="h-3.5 w-3.5" style={{ color: "var(--p-action)" }} aria-hidden="true" />
-              <span>{restaurant.estimatedMinutes} دقيقة</span>
-            </span>
           </div>
 
-          <div className="flex w-full flex-1 flex-col gap-2 p-4">
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="text-base font-extrabold">{restaurant.nameAr}</h3>
-              {restaurant.ratingDemo && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-50 px-2 py-0.5 text-xs font-extrabold text-amber-800">
-                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" aria-hidden="true" />
-                  <span className="tabular-nums">{restaurant.ratingDemo.toFixed(1)}</span>
-                </span>
-              )}
+          <div className="w-full space-y-1 p-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-lg font-bold">{restaurant.nameAr}</h3>
+              {renderRating(restaurant)}
             </div>
-            <p className="line-clamp-1 text-xs" style={{ color: "var(--p-text-secondary)" }}>
-              {restaurant.cuisineAr} · {restaurant.cityAr ?? SERVICE_CITY} {restaurant.areaAr ? `— ${restaurant.areaAr}` : ""}
+            <p className="line-clamp-1 text-sm" style={{ color: "var(--p-text-secondary)" }}>
+              {restaurant_place(restaurant)}
             </p>
-            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--p-border)] pt-3 text-xs font-semibold" style={{ color: "var(--p-text-secondary)" }}>
-              <span className="tabular-nums">التوصيل: {format_yer_display(restaurant.deliveryFeeMinor)}</span>
-              <span>{count_items_ar(itemCount)}</span>
-              <span className={restaurant.isOpen === false
-                ? "rounded-full bg-stone-100 px-2 py-1 text-stone-700"
-                : "rounded-full bg-emerald-50 px-2 py-1 text-emerald-800"}>
-                {restaurant.isOpen === false ? "مغلق" : "مفتوح"}
-              </span>
-            </div>
+            {renderTerms(restaurant)}
           </div>
         </button>
       );
@@ -344,7 +330,7 @@ export function HomeView({
         type="button"
         data-testid={`restaurant-card-${restaurant.tenantId}`}
         onClick={() => onOpenRestaurant(restaurant.tenantId)}
-        className="partner-surface group flex w-full min-w-0 items-center gap-3.5 lg:gap-5 lg:p-4 rounded-2xl p-3 text-right shadow-xs transition hover:shadow-md"
+        className="partner-surface group flex w-full min-w-0 items-center gap-3.5 lg:gap-5 lg:p-4 rounded-2xl p-3 text-right transition"
       >
         <div className="relative size-24 lg:size-32 shrink-0 overflow-hidden rounded-2xl bg-slate-100">
           <img
@@ -353,38 +339,20 @@ export function HomeView({
             style={{ viewTransitionName: `cover-${restaurant.tenantId}` }}
             className="h-full w-full object-cover transition duration-300 motion-safe:group-hover:scale-[1.03]"
           />
-          {restaurant.ratingDemo && (
-            <span className="absolute right-1.5 bottom-1.5 inline-flex items-center gap-0.5 rounded-md bg-white/95 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-900 shadow-xs">
-              <Star className="h-3 w-3 fill-amber-400 text-amber-500" aria-hidden="true" />
-              <span className="tabular-nums">{restaurant.ratingDemo.toFixed(1)}</span>
-            </span>
-          )}
         </div>
 
-        <div className="min-w-0 flex-1 space-y-1 lg:space-y-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="min-w-0 truncate text-base font-extrabold">{restaurant.nameAr}</h3>
-            {hasLivePromo && (
-              <span className="partner-promo-badge rounded-full px-2 py-0.5 text-[10px] font-bold">
-                عرض خاص
-              </span>
-            )}
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="min-w-0 text-base font-bold lg:text-lg">{restaurant.nameAr}</h3>
+            {renderRating(restaurant)}
           </div>
-          <p className="line-clamp-2 text-xs" style={{ color: "var(--p-text-secondary)" }}>
-            {restaurant.cuisineAr} · {restaurant.cityAr}{restaurant.areaAr && " — " + restaurant.areaAr}
+          <p className="line-clamp-2 text-sm" style={{ color: "var(--p-text-secondary)" }}>
+            {restaurant_place(restaurant)}
           </p>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs lg:text-sm font-semibold" style={{ color: "var(--p-text-secondary)" }}>
-            <span className="inline-flex items-center gap-1">
-              <Clock className="h-3 w-3" style={{ color: "var(--p-action)" }} aria-hidden="true" />
-              <span>{restaurant.estimatedMinutes} د</span>
-            </span>
-            <span className="tabular-nums">التوصيل {format_yer_display(restaurant.deliveryFeeMinor)}</span>
-            <span className={restaurant.isOpen === false
-                ? "rounded bg-stone-100 px-2 py-1 text-xs font-bold text-stone-700"
-                : "rounded bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-800"}>
-              {restaurant.isOpen === false ? "مغلق" : "مفتوح"}
-            </span>
-          </div>
+          {renderTerms(restaurant)}
+          {hasLivePromo && (
+            <p className="text-sm font-bold" style={{ color: "var(--p-promo-badge)" }}>عرض اليوم على بعض الأصناف</p>
+          )}
         </div>
       </button>
     );
@@ -394,15 +362,15 @@ export function HomeView({
     <div key="restaurants" id="restaurants-section" className="scroll-mt-24 space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-extrabold">
-            المطاعم ({filteredRestaurants.length})
+          <h2 className="text-xl font-bold">
+            {selectedCategory === "الكل" ? "كل المطاعم" : selectedCategory}
+            <span data-testid="restaurant-count" className="ms-2 text-base font-normal tabular-nums" style={{ color: "var(--p-text-secondary)" }}>
+              {filteredRestaurants.length}
+            </span>
           </h2>
-          <p className="text-[11px]" style={{ color: "var(--p-text-secondary)" }}>
-            الأسعار بالريال اليمني (ر.ي) وتشمل خيارات الأحجام والإضافات
-          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-5">
           {(
             [
               ["all", "الكل"],
@@ -416,12 +384,7 @@ export function HomeView({
               type="button"
               onClick={() => setSortFilter(key)}
               aria-pressed={sortFilter === key}
-              className="min-h-11 rounded-full border px-3 text-xs font-bold transition-colors"
-              style={
-                sortFilter === key
-                  ? { backgroundColor: "var(--p-action)", borderColor: "var(--p-action)", color: "#fff" }
-                  : { backgroundColor: "var(--p-surface)", borderColor: "var(--p-border)" }
-              }
+              className="partner-tab"
             >
               {label}
             </button>
@@ -478,7 +441,7 @@ export function HomeView({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             autoFocus={initialSearchMode}
-            placeholder="ابحث عن مطعم أو وجبة"
+            placeholder="مطعم أو وجبة"
             className="min-w-0 flex-1 bg-transparent text-base outline-none sm:text-sm"
           />
         </div>
@@ -498,7 +461,7 @@ export function HomeView({
       {/* Matching Dishes (when searching) */}
       {matchingDishes.length > 0 && (
         <div className="space-y-2.5">
-          <h3 className="text-sm font-extrabold">أصناف مطابقة ({matchingDishes.length})</h3>
+          <h3 className="text-sm font-bold">أصناف مطابقة ({matchingDishes.length})</h3>
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {matchingDishes.map(({ restaurant, item }) => (
               <button
@@ -513,11 +476,11 @@ export function HomeView({
                   className="h-14 w-14 shrink-0 rounded-xl object-cover"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-extrabold">{item.nameAr}</p>
+                  <p className="truncate text-xs font-bold">{item.nameAr}</p>
                   <p className="truncate text-[11px]" style={{ color: "var(--p-text-secondary)" }}>
                     {restaurant.nameAr}
                   </p>
-                  <p className="tabular-nums text-xs font-black" style={{ color: "var(--p-action)" }}>
+                  <p className="tabular-nums text-xs font-bold" style={{ color: "var(--p-action)" }}>
                     {format_yer_display(item.channelPriceMinor ?? item.basePriceMinor)}
                   </p>
                 </div>

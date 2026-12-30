@@ -78,12 +78,12 @@ export function ItemDetailModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق التفاصيل"
-            className="absolute top-3 left-3 grid size-11 place-items-center rounded-full bg-white/95 shadow-md hover:bg-white"
+            className="absolute top-3 left-3 grid size-11 place-items-center rounded-xl bg-white/95 shadow-md hover:bg-white"
           >
             <X className="h-5 w-5 text-slate-900" aria-hidden="true" />
           </button>
           {!item.isAvailable && (
-            <span className="absolute right-3 bottom-3 rounded-full bg-rose-600 px-3 py-1 text-xs font-extrabold text-white shadow">
+            <span className="absolute right-3 bottom-3 rounded-xl bg-rose-600 px-3 py-1 text-xs font-bold text-white shadow">
               غير متاح مؤقتاً
             </span>
           )}
@@ -91,14 +91,14 @@ export function ItemDetailModal({
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
           <div>
-            <h2 className="text-lg font-extrabold">{item.nameAr}</h2>
+            <h2 className="text-lg font-bold">{item.nameAr}</h2>
             {item.descriptionAr && (
               <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--p-text-secondary)" }}>
                 {item.descriptionAr}
               </p>
             )}
             <div className="mt-2 flex items-center gap-2">
-              <span className="tabular-nums text-base font-extrabold" style={{ color: "var(--p-action)" }}>
+              <span className="tabular-nums text-base font-bold" style={{ color: "var(--p-action)" }}>
                 {format_yer_display(pricing.effectivePriceMinor)}
               </span>
               {pricing.discountMinor > 0 && (
@@ -107,7 +107,7 @@ export function ItemDetailModal({
                 </span>
               )}
               {pricing.activePromotion && (
-                <span className="partner-promo-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold">
+                <span className="partner-promo-badge inline-flex items-center gap-1 rounded-xl px-2 py-0.5 text-[10px] font-bold">
                   <Tag className="h-3 w-3" aria-hidden="true" />
                   <span>{pricing.activePromotion.badgeAr}</span>
                 </span>
@@ -117,7 +117,7 @@ export function ItemDetailModal({
 
           {sizes.length > 0 && (
             <div className="space-y-2 border-t pt-3" style={{ borderColor: "var(--p-border)" }}>
-              <h3 className="text-xs font-extrabold">اختر الحجم</h3>
+              <h3 className="text-xs font-bold">اختر الحجم</h3>
               <div className="space-y-1.5">
                 {sizes.map((s) => (
                   <label
@@ -149,7 +149,7 @@ export function ItemDetailModal({
 
           {extras.length > 0 && (
             <div className="space-y-2 border-t pt-3" style={{ borderColor: "var(--p-border)" }}>
-              <h3 className="text-xs font-extrabold">إضافات اختيارية</h3>
+              <h3 className="text-xs font-bold">إضافات اختيارية</h3>
               <div className="space-y-1.5">
                 {extras.map((ex) => {
                   const checked = selectedExtras.includes(ex.id);
@@ -192,7 +192,7 @@ export function ItemDetailModal({
             >
               <Minus className="h-4 w-4" aria-hidden="true" />
             </button>
-            <span className="tabular-nums text-sm font-extrabold">{quantity}</span>
+            <span className="tabular-nums text-sm font-bold">{quantity}</span>
             <button
               type="button"
               onClick={() => setQuantity((q) => q + 1)}
@@ -209,10 +209,10 @@ export function ItemDetailModal({
               onAdd(item, chosenModifierIds, quantity);
               onClose();
             }}
-            className="partner-btn-primary min-w-36 flex-1 rounded-xl py-3 text-sm font-extrabold"
+            className="partner-btn-primary min-w-36 flex-1 rounded-xl py-3 text-sm font-bold"
           >
             {availableToAdd
-              ? `أضف إلى السلة · ${format_yer_display(totalMinor)}`
+              ? `أضف إلى السلة، ${format_yer_display(totalMinor)}`
               : "الصنف غير متاح للطلب حالياً"}
           </button>
         </div>

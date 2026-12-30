@@ -271,7 +271,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
       setAddresses(list);
       const def = list.find((a) => a.isDefault) ?? list[0];
       if (def) {
-        const formatted = [def.city, def.area, def.streetAddress].filter(Boolean).join(" — ");
+        const formatted = [def.city, def.area, def.streetAddress].filter(Boolean).join("، ");
         setDeliveryAddress((prev) => prev || formatted);
       }
     },
@@ -601,7 +601,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
     if (!isOnline) {
       setFeedback({
         kind: "error",
-        text: "لا يوجد اتصال بالإنترنت — لا يمكن تأكيد الطلب حتى يعود الاتصال.",
+        text: "لا يوجد اتصال بالإنترنت. لا يمكن تأكيد الطلب حتى يعود الاتصال.",
       });
       return;
     }
@@ -693,7 +693,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
         <div className="rounded-3xl p-4 shadow-lg" style={{ backgroundColor: "var(--p-primary)" }}>
           <PartnerLogo brandKey={brandKey} alt={`شعار ${brandConfig.nameAr}`} />
         </div>
-        <h1 className="text-2xl font-black" style={{ color: "var(--p-primary)" }}>
+        <h1 className="text-2xl font-bold" style={{ color: "var(--p-primary)" }}>
           {brandConfig.nameAr}
         </h1>
         <p className="text-xs font-semibold" style={{ color: "var(--p-text-secondary)" }}>
@@ -761,7 +761,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-5">
         {bootstrapError && !data ? (
           <div className="partner-surface rounded-3xl p-8 text-center">
-            <h2 className="text-base font-extrabold">تعذّر تحميل المطاعم حالياً</h2>
+            <h2 className="text-base font-bold">تعذّر تحميل المطاعم حالياً</h2>
             <p className="mt-1 text-xs" style={{ color: "var(--p-text-secondary)" }}>
               {bootstrapError}
             </p>
@@ -934,7 +934,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
         >
           <div className="partner-surface w-full max-w-sm space-y-3 rounded-3xl p-5 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-extrabold">تثبيت {brandConfig.nameAr} على جهازك</h2>
+              <h2 className="text-base font-bold">تثبيت {brandConfig.nameAr} على جهازك</h2>
               <button type="button" onClick={() => setIosGuideOpen(false)} aria-label="إغلاق">
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>

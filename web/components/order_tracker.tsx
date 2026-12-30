@@ -56,7 +56,7 @@ export function OrderTracker({
     <section className="space-y-4" aria-label="طلباتي ومتابعة التوصيل">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-extrabold">طلباتي</h2>
+          <h2 className="text-lg font-bold">طلباتي</h2>
           <p className="text-xs" style={{ color: "var(--p-text-secondary)" }}>
             تُحدّث حالة طلباتك تلقائياً مباشرةً من المطعم
           </p>
@@ -98,9 +98,9 @@ export function OrderTracker({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="break-all font-mono text-base font-extrabold">{order.orderRef}</h3>
+                    <h3 className="break-all font-mono text-base font-bold">{order.orderRef}</h3>
                     <span
-                      className="rounded-full px-3 py-0.5 text-xs font-bold"
+                      className="rounded-xl px-3 py-0.5 text-xs font-bold"
                       style={
                         order.status === "CANCELLED"
                           ? { backgroundColor: "#ffe4e6", color: "#9f1239" }
@@ -114,17 +114,17 @@ export function OrderTracker({
                     </span>
                   </div>
                   <p className="text-xs font-semibold" style={{ color: "var(--p-text-secondary)" }}>
-                    {order.restaurantNameAr} · {order.branchNameAr}
+                    {order.restaurantNameAr}، {order.branchNameAr}
                   </p>
                   <p className="inline-flex items-center gap-1 text-[11px]" style={{ color: "var(--p-text-secondary)" }}>
                     <Clock className="h-3 w-3" aria-hidden="true" />
                     <span>{format_order_time(order.placedAtIso)}</span>
-                    {order.deliveryAddress ? ` · ${order.deliveryAddress}` : ""}
+                    {order.deliveryAddress ? `، ${order.deliveryAddress}` : ""}
                   </p>
                 </div>
 
                 <div className="text-left">
-                  <p className="tabular-nums text-base font-black">
+                  <p className="tabular-nums text-base font-bold">
                     {format_yer_display(order.totalMinor)}
                   </p>
                   <p className="text-[11px]" style={{ color: "var(--p-text-secondary)" }}>

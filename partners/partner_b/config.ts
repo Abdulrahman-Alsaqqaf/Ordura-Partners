@@ -26,7 +26,7 @@ export const PARTNER_B_CONFIG: PartnerBrandConfig = {
     textPrimary: "#0f2419",
   },
   layout: {
-    homeSectionsOrder: ["categories", "restaurants", "promo_banner", "offers"],
+    homeSectionsOrder: ["categories", "offers", "restaurants"],
     restaurantCardVariant: "compact-horizontal",
     promoBannerTitleAr: "اختيارات لقمة المميزة",
     promoBannerSubtitleAr: "تصفّح المطاعم حسب منطقتك وقارن أوقات التوصيل بكل سهولة",
@@ -40,7 +40,7 @@ export const PARTNER_B_CONFIG: PartnerBrandConfig = {
     bffBaseUrlEnvKey: "VITE_PARTNER_B_API_URL",
     orduraIngestPath: "/api/v1/ingest/mock_partner_b",
   },
-  payloadFormatLabelAr: "Flat Local-Time Ticket · Asia/Aden · notice_id optional",
+  payloadFormatLabelAr: "Flat Local-Time Ticket, Asia/Aden, notice_id optional",
   timezone: "Asia/Aden",
   currency: "YER",
   themeClass: "brand-partner-b",

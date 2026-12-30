@@ -58,7 +58,7 @@ export function CustomerAuthModal({
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold">أهلاً بك في {brand.nameAr}</h2>
+            <h2 className="text-base font-bold">أهلاً بك في {brand.nameAr}</h2>
             <p className="mt-0.5 text-xs" style={{ color: "var(--p-text-secondary)" }}>
               سجّل دخولك أو أنشئ حساباً لحفظ عناوينك ومتابعة جميع طلباتك.
             </p>
@@ -143,7 +143,7 @@ export function CustomerAuthModal({
                 type="text"
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
-                placeholder="المدينة — المنطقة — اسم الشارع"
+                placeholder="المدينة، المنطقة، اسم الشارع"
                 className="min-h-12 w-full rounded-xl border px-3 text-base sm:text-sm py-2.5 outline-none"
                 style={{ borderColor: "var(--p-border)" }}
               />
