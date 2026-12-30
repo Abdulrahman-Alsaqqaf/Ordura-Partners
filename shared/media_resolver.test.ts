@@ -75,3 +75,9 @@ describe("Partner media_resolver", () => {
     expect(totalItems).toBe(43);
   });
 });
+
+test("menus show customers no simulation wording", () => {
+  for (const item of sanaa_demo_catalog.flatMap((restaurant) => restaurant.items)) {
+    expect(`${item.sku} ${item.name} ${item.category}`).not.toMatch(/DEMO|تجريبي/);
+  }
+});
