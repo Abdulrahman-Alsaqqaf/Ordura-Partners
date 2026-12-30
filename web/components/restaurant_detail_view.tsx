@@ -1,12 +1,11 @@
 import { count_items_ar } from "../plural_ar";
 import { restaurant_subtitle } from "../restaurant_subtitle";
-import { ArrowRight, Clock, Plus, Sparkles, Star, Tag } from "lucide-react";
+import { ArrowRight, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { PartnerCatalogItem, PartnerPromotion, PartnerRestaurant } from "../../shared/models";
 import {
   resolve_item_image,
   resolve_restaurant_cover,
-  resolve_restaurant_logo,
 } from "../../shared/media_resolver";
 import { format_yer_display, resolve_effective_item_pricing } from "../../shared/pricing";
 
@@ -40,10 +39,23 @@ export function RestaurantDetailView({
     [visibleItems],
   );
   const filteredItems = useMemo(
-    () => (selectedCategory === "الكل" ? visibleItems : visibleItems.filter((i) => i.categoryAr === selectedCategory)),
+    () =>
+      [...(selectedCategory === "الكل" ? visibleItems : visibleItems.filter((i) => i.categoryAr === selectedCategory))]
+        .sort((a, b) => Number(b.isPopular ?? false) - Number(a.isPopular ?? false)),
     [visibleItems, selectedCategory],
   );
-  const popularItems = useMemo(() => visibleItems.filter((i) => i.isPopular), [visibleItems]);
+  // The illustrative photos are few. One photo on one dish is honest, the same photo on five is not.
+  const itemsWithPhoto = useMemo(() => {
+    const seen = new Set([resolve_restaurant_cover(restaurant)]);
+    const ids = new Set<string>();
+    for (const item of filteredItems) {
+      const photo = resolve_item_image(item);
+      if (seen.has(photo)) continue;
+      seen.add(photo);
+      ids.add(item.canonicalMenuItemId);
+    }
+    return ids;
+  }, [filteredItems, restaurant]);
 
   const activePromoCount = useMemo(() => {
     const nowMs = Date.now();
@@ -56,67 +68,48 @@ export function RestaurantDetailView({
     <section className="space-y-5" aria-label={`قائمة ${restaurant.nameAr}`}>
       {/* Hero Cover */}
       <div className="partner-surface overflow-hidden rounded-3xl shadow-xs">
-        <div className="relative h-48 w-full bg-slate-100 sm:h-60">
+        <div className="relative h-44 w-full bg-slate-100 sm:h-72">
           <img
             src={resolve_restaurant_cover(restaurant)}
             alt={restaurant.nameAr}
             style={{ viewTransitionName: `cover-${restaurant.tenantId}` }}
             className="h-full w-full object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
           <button
             type="button"
             onClick={onBack}
-            className="absolute top-3 right-3 inline-flex min-h-11 items-center gap-1 rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold text-slate-900 shadow hover:bg-white"
+            className="absolute top-3 right-3 inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white px-3 text-sm font-bold text-slate-900 hover:bg-slate-100"
           >
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            <span>العودة للمطاعم</span>
+            كل المطاعم
           </button>
-          <div className="absolute inset-x-4 bottom-4 flex items-end gap-3 text-white">
-            <img
-              src={resolve_restaurant_logo(restaurant)}
-              alt={`شعار ${restaurant.nameAr}`}
-              className="h-16 w-16 shrink-0 rounded-2xl border-2 border-white object-cover shadow-lg sm:h-20 sm:w-20"
-            />
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-black sm:text-2xl">{restaurant.nameAr}</h2>
-              </div>
-              <p className="line-clamp-2 text-xs leading-relaxed text-white sm:text-sm">
-                {restaurant_subtitle(restaurant)}
-              </p>
-            </div>
-          </div>
         </div>
 
-        {/* Meta Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs">
-          <div className="flex flex-wrap items-center gap-3 font-bold">
-            {restaurant.ratingDemo && (
-              <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1 text-amber-900">
-                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" aria-hidden="true" />
-                <span className="tabular-nums">{restaurant.ratingDemo.toFixed(1)}</span>
-                <span className="font-normal opacity-75">({restaurant.ratingCountDemo ?? 100}+ تقييم)</span>
-              </span>
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 p-4 sm:p-6">
+          <div className="min-w-0 space-y-1">
+            <h2 className="text-2xl font-bold sm:text-3xl">{restaurant.nameAr}</h2>
+            <p className="max-w-[60ch] text-sm leading-relaxed" style={{ color: "var(--p-text-secondary)" }}>
+              {restaurant_subtitle(restaurant)}
+            </p>
+            {activePromoCount > 0 && (
+              <p className="text-sm font-bold" style={{ color: "var(--p-promo-badge)" }}>
+                عرض اليوم على {count_items_ar(activePromoCount)}
+              </p>
             )}
-            <span className="inline-flex items-center gap-1">
-              <Clock className="h-4 w-4" style={{ color: "var(--p-action)" }} aria-hidden="true" />
-              <span>{restaurant.estimatedMinutes} دقيقة</span>
-            </span>
-            <span className="tabular-nums">
-              التوصيل: {format_yer_display(restaurant.deliveryFeeMinor)}
-            </span>
-            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-              {restaurant.isOpen === false ? "مغلق حالياً" : "مفتوح"}
-            </span>
           </div>
-
-          {activePromoCount > 0 && (
-            <span className="partner-promo-badge inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>عروض نشطة على {count_items_ar(activePromoCount)}</span>
-            </span>
-          )}
+          <dl className="flex flex-wrap gap-x-7 gap-y-2 text-sm">
+            {[
+              ["الحالة", restaurant.isOpen === false ? "مغلق الآن" : "مفتوح"],
+              ["يصل خلال", `${restaurant.estimatedMinutes} دقيقة`],
+              ["التوصيل", format_yer_display(restaurant.deliveryFeeMinor)],
+              ...(restaurant.ratingDemo ? [["التقييم", `${restaurant.ratingDemo.toFixed(1)} من 5`]] : []),
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs" style={{ color: "var(--p-text-secondary)" }}>{label}</dt>
+                <dd className="font-bold tabular-nums">{value}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
 
         {/* Branch Selector */}
@@ -135,7 +128,7 @@ export function RestaurantDetailView({
                   aria-pressed={selected}
                   disabled={!branch.isActive}
                   onClick={() => onSelectBranch(branch.branchId)}
-                  className="min-h-11 rounded-full border px-3 py-1 font-semibold transition disabled:cursor-not-allowed disabled:opacity-50"
+                  className="min-h-11 rounded-xl border px-3 py-1 font-semibold transition disabled:cursor-not-allowed disabled:opacity-50"
                   style={
                     selected
                       ? { backgroundColor: "var(--p-action)", borderColor: "var(--p-action)", color: "#fff" }
@@ -151,41 +144,9 @@ export function RestaurantDetailView({
         )}
       </div>
 
-      {/* Popular Items Strip */}
-      {popularItems.length > 0 && selectedCategory === "الكل" && (
-        <div className="space-y-2.5">
-          <h3 className="text-sm font-extrabold">الأكثر طلباً</h3>
-          <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
-            {popularItems.map((it) => {
-              const pr = resolve_effective_item_pricing(it, promotions, selectedBranchId, Date.now());
-              return (
-                <button
-                  key={it.canonicalMenuItemId}
-                  type="button"
-                  onClick={() => onSelectItem(it)}
-                  className="partner-surface flex w-[46%] sm:w-44 lg:w-60 shrink-0 flex-col overflow-hidden rounded-2xl text-right shadow-xs transition hover:shadow-sm"
-                >
-                  <img
-                    src={resolve_item_image(it)}
-                    alt={it.nameAr}
-                    className="h-28 w-full object-cover"
-                  />
-                  <div className="w-full space-y-1 p-3">
-                    <p className="line-clamp-2 text-sm font-extrabold">{it.nameAr}</p>
-                    <p className="tabular-nums text-sm font-black" style={{ color: "var(--p-action)" }}>
-                      {format_yer_display(pr.effectivePriceMinor)}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* Category tabs stay in reach while the menu scrolls */}
       <div
-        className="no-scrollbar sticky top-[4.25rem] z-20 -mx-4 flex gap-2 overflow-x-auto px-4 py-2 md:max-lg:top-[7.75rem]"
+        className="no-scrollbar sticky top-[4.25rem] z-20 -mx-4 flex gap-6 overflow-x-auto border-b border-[var(--p-border)] px-4 pt-2 md:max-lg:top-[7.75rem]"
         style={{ backgroundColor: "var(--p-canvas)" }}
       >
         {categories.map((cat) => (
@@ -194,12 +155,7 @@ export function RestaurantDetailView({
             aria-pressed={selectedCategory === cat}
             type="button"
             onClick={() => setSelectedCategory(cat)}
-            className="min-h-11 shrink-0 rounded-full border px-4 py-1.5 text-xs font-bold transition"
-            style={
-              selectedCategory === cat
-                ? { backgroundColor: "var(--p-action)", borderColor: "var(--p-action)", color: "#fff" }
-                : { backgroundColor: "var(--p-surface)", borderColor: "var(--p-border)" }
-            }
+            className="partner-tab"
           >
             {cat}
           </button>
@@ -216,9 +172,7 @@ export function RestaurantDetailView({
             <article
               key={item.canonicalMenuItemId}
               data-testid={`menu-item-${item.internalSku}`}
-              className={`partner-surface flex items-stretch gap-3 rounded-2xl p-3 shadow-xs transition ${
-                canOrder ? "hover:shadow-md" : "opacity-75"
-              }`}
+              className={`partner-surface flex items-stretch gap-3 rounded-2xl p-4 ${canOrder ? "" : "opacity-75"}`}
             >
               <button
                 type="button"
@@ -227,7 +181,10 @@ export function RestaurantDetailView({
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <h4 className="text-sm font-extrabold">{item.nameAr}</h4>
+                    <h4 className="text-base font-bold">{item.nameAr}</h4>
+                    {item.isPopular && (
+                      <span className="text-xs font-bold" style={{ color: "var(--p-action)" }}>الأكثر طلبًا</span>
+                    )}
                     {!item.isAvailable && (
                       <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800">
                         غير متاح
@@ -235,14 +192,13 @@ export function RestaurantDetailView({
                     )}
                   </div>
                   {item.descriptionAr && (
-                    <p className="line-clamp-2 text-xs leading-relaxed" style={{ color: "var(--p-text-secondary)" }}>
+                    <p className="line-clamp-2 text-sm leading-relaxed" style={{ color: "var(--p-text-secondary)" }}>
                       {item.descriptionAr}
                     </p>
                   )}
                   {pricing.activePromotion && (
-                    <span className="partner-promo-badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold">
-                      <Tag className="h-3 w-3" aria-hidden="true" />
-                      <span>{pricing.activePromotion.badgeAr}</span>
+                    <span className="partner-promo-badge inline-block rounded-xl px-2 py-0.5 text-xs font-bold">
+                      {pricing.activePromotion.badgeAr}
                     </span>
                   )}
                 </div>
@@ -250,7 +206,7 @@ export function RestaurantDetailView({
                 <div className="mt-2.5 flex items-center gap-2">
                   <span
                     data-testid={`effective-price-${item.internalSku}`}
-                    className="tabular-nums text-sm font-black"
+                    className="tabular-nums text-base font-bold"
                     style={{ color: pricing.discountMinor > 0 ? "var(--p-promo-badge)" : "var(--p-text-primary)" }}
                   >
                     {format_yer_display(pricing.effectivePriceMinor)}
@@ -266,19 +222,21 @@ export function RestaurantDetailView({
                 </div>
               </button>
 
-              <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-2xl bg-slate-100">
-                <img
-                  src={resolve_item_image(item)}
-                  alt={item.nameAr}
-                  onClick={() => onSelectItem(item)}
-                  className="h-full w-full cursor-pointer object-cover"
-                />
+              <div className={`relative shrink-0 self-stretch ${itemsWithPhoto.has(item.canonicalMenuItemId) ? "w-28" : "w-11"}`}>
+                {itemsWithPhoto.has(item.canonicalMenuItemId) && (
+                  <img
+                    src={resolve_item_image(item)}
+                    alt=""
+                    onClick={() => onSelectItem(item)}
+                    className="h-28 w-28 cursor-pointer rounded-xl object-cover"
+                  />
+                )}
                 <button
                   type="button"
                   disabled={!canOrder}
                   onClick={() => onQuickAdd(item)}
                   aria-label={`إضافة للسلة: ${item.nameAr}`}
-                  className="partner-btn-primary absolute right-1.5 bottom-1.5 grid size-11 place-items-center rounded-full border-2 border-white shadow-md"
+                  className="partner-btn-primary absolute bottom-0 left-0 grid size-11 place-items-center rounded-xl"
                 >
                   <Plus className="size-5" aria-hidden="true" />
                 </button>

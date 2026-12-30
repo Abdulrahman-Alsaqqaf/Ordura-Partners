@@ -58,7 +58,7 @@ export function OrduraBrandBadge({ tone = "light", compact = false }: OrduraBran
       </svg>
       <span
         style={{ color: wordColor }}
-        className="font-sans text-[11px] font-extrabold tracking-[0.05em]"
+        className="font-sans text-[11px] font-bold tracking-[0.05em]"
       >
         ORDURA
       </span>

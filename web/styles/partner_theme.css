@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fonts.css";
 @import "../../partners/partner_a/theme.css";
 @import "../../partners/partner_b/theme.css";
 
@@ -9,7 +10,7 @@
  */
 
 :root {
-  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
+  font-family: "Segoe UI", Tahoma, Arial, sans-serif;
   line-height: 1.5;
   font-synthesis-weight: none;
   text-rendering: optimizeLegibility;
@@ -48,8 +49,8 @@ body {
   border: 1px solid var(--p-border);
 }
 
-.partner-banner-gradient {
-  background: linear-gradient(125deg, var(--p-banner-from), var(--p-banner-to));
+.partner-banner {
+  background: var(--p-banner-to);
   color: #ffffff;
 }
 
@@ -87,10 +88,6 @@ body {
   scrollbar-width: none;
 }
 
-.partner-banner-photo {
-  mask-image: linear-gradient(to right, black 8%, transparent 46%);
-}
-
 .partner-search:focus-within,
 .partner-shell [role="dialog"] :is(input, textarea, select):focus-visible,
 .partner-shell :is(button, a):focus-visible {
@@ -121,18 +118,10 @@ body {
   }
 
   .partner-btn-primary:enabled:active,
-  .partner-banner-gradient button:active {
+  .partner-banner button:active {
     transform: scale(0.98);
   }
 
-  .partner-banner-gradient {
-    animation: partner-banner-enter 280ms ease-out;
-  }
-}
-
-@keyframes partner-banner-enter {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -161,33 +150,46 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.partner-category {
-  border-radius: 1rem;
-  padding-block: 0.5rem;
-  transition: background-color 160ms ease;
+/* Choices are underlined words, the way a printed menu separates its sections. */
+.partner-tab {
+  min-height: 2.75rem;
+  flex-shrink: 0;
+  padding-inline: 0.125rem;
+  border-bottom: 3px solid transparent;
+  font-size: 0.875rem;
+  color: var(--p-text-secondary);
+  transition: color 160ms ease, border-color 160ms ease;
+}
+
+.partner-tab:hover {
+  color: var(--p-text-primary);
+}
+
+.partner-tab[aria-pressed="true"] {
+  border-color: var(--p-action);
+  color: var(--p-text-primary);
+  font-weight: 700;
 }
 
 .partner-category[aria-pressed="true"] {
-  background: var(--p-primary-soft);
+  color: var(--p-action);
 }
 
-.brand-partner-b .partner-category > div {
-  border-radius: 50%;
+.partner-category img {
+  outline: 3px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color 160ms ease;
+}
+
+.partner-category[aria-pressed="true"] img {
+  outline-color: var(--p-action);
 }
 
 .partner-category:focus-visible {
   outline-offset: -3px;
 }
 
-.brand-partner-b .partner-banner-photo {
-  mask-image: linear-gradient(to right, black 12%, transparent 55%);
-}
-
 @media (width < 40rem) {
-  .partner-banner-photo {
-    opacity: 0.78;
-  }
-
   .partner-search input {
     min-height: 2rem;
   }

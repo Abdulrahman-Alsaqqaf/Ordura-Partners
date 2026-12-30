@@ -41,7 +41,7 @@ export function BottomNav({
         <span>{label}</span>
         {badge !== undefined && badge > 0 && (
           <span
-            className="absolute top-1 left-1/2 -translate-x-4 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold text-white"
+            className="absolute top-1 left-1/2 -translate-x-4 rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
             style={{ backgroundColor: "var(--p-action)" }}
           >
             {badge}

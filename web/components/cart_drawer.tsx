@@ -89,7 +89,7 @@ export function CartDrawer({
             <div>
               <h2 className="text-base font-bold">السلة وإتمام الطلب</h2>
               <p className="text-xs" style={{ color: "var(--p-text-secondary)" }}>
-                {restaurantNameAr} · {branchNameAr}
+                {restaurantNameAr}، {branchNameAr}
               </p>
             </div>
           </div>
@@ -130,7 +130,7 @@ export function CartDrawer({
                       </p>
                     )}
                     {line.promotionId && (
-                      <span className="partner-promo-badge mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold">
+                      <span className="partner-promo-badge mt-1 inline-block rounded-xl px-2 py-0.5 text-[10px] font-bold">
                         سعر عرض
                       </span>
                     )}
@@ -165,7 +165,7 @@ export function CartDrawer({
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
-                  <span className="tabular-nums text-sm font-extrabold">
+                  <span className="tabular-nums text-sm font-bold">
                     {format_yer_display(line.lineTotalMinor)}
                   </span>
                 </div>
@@ -184,7 +184,7 @@ export function CartDrawer({
               className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-950"
             >
               <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>لا يوجد اتصال بالإنترنت — لا يمكن تأكيد الطلب حتى يعود الاتصال.</span>
+              <span>لا يوجد اتصال بالإنترنت. لا يمكن تأكيد الطلب حتى يعود الاتصال.</span>
             </div>
           )}
 
@@ -202,14 +202,14 @@ export function CartDrawer({
                   {addresses.map((addr) => {
                     const formatted = [addr.city, addr.area, addr.streetAddress]
                       .filter(Boolean)
-                      .join(" — ");
+                      .join("، ");
                     const selected = deliveryAddress === formatted;
                     return (
                       <button
                         key={addr.addressId}
                         type="button"
                         onClick={() => onChangeDeliveryAddress(formatted)}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition"
+                        className="inline-flex min-h-11 items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition"
                         style={
                           selected
                             ? {
@@ -235,7 +235,7 @@ export function CartDrawer({
                 type="text"
                 value={deliveryAddress}
                 onChange={(e) => onChangeDeliveryAddress(e.target.value)}
-                placeholder="المدينة — المنطقة — اسم الشارع أو رقم المبنى"
+                placeholder="المدينة، المنطقة، اسم الشارع أو رقم المبنى"
                 className="min-h-12 w-full rounded-xl border bg-white px-3 py-2 text-base sm:text-sm outline-none"
                 style={{ borderColor: "var(--p-border)" }}
               />
@@ -273,7 +273,7 @@ export function CartDrawer({
                 </dd>
               </div>
               <div
-                className="flex justify-between border-t pt-2 text-sm font-extrabold"
+                className="flex justify-between border-t pt-2 text-sm font-bold"
                 style={{ borderColor: "var(--p-border)" }}
               >
                 <dt>الإجمالي النهائي</dt>

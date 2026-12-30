@@ -1,9 +1,15 @@
 /* Partner A: وصّلي التجريبي (Wasli Demo) — Vibrant Orange & White */
 .brand-partner-a {
-  --p-canvas: #fffaf5;
+  font-family: "Alexandria", "Segoe UI", Tahoma, Arial, sans-serif;
+  --radius-xl: 0.25rem;
+  --radius-2xl: 0.375rem;
+  --radius-3xl: 0.375rem;
+  /* Cards sit flat on the page. Only sheets and the toast float. */
+  --shadow-xs: 0 0 #0000;
+  --p-canvas: #ffffff;
   --p-surface: #ffffff;
   --p-surface-subtle: #fff3e6;
-  --p-border: #fed7aa;
+  --p-border: #e8ddd4;
   --p-header-bg: #ea580c;
   --p-header-text: #ffffff;
   --p-header-muted: #ffedd5;
@@ -22,6 +28,5 @@
   --p-disclaimer-bg: #fef9c3;
   --p-disclaimer-border: #facc15;
   --p-disclaimer-text: #713f12;
-  --p-banner-from: #8c300e;
-  --p-banner-to: #ad3909;
+  --p-banner-to: #bd420b;
 }

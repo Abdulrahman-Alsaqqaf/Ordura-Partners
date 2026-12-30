@@ -118,7 +118,7 @@ export function ProfileView({
               <User className="h-7 w-7" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold">
+              <h2 className="text-base font-bold">
                 {customer ? customer.fullName : `حسابك في ${brand.nameAr}`}
               </h2>
               <p className="text-xs" style={{ color: "var(--p-text-secondary)" }}>
@@ -185,7 +185,7 @@ export function ProfileView({
       {customer && (
         <div className="partner-surface space-y-3 rounded-3xl p-5 shadow-xs">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="inline-flex items-center gap-2 text-sm font-extrabold">
+            <h3 className="inline-flex items-center gap-2 text-sm font-bold">
               <Home className="h-4 w-4" style={{ color: "var(--p-primary)" }} aria-hidden="true" />
               <span>عناوين التوصيل المحفوظة ({addresses.length})</span>
             </h3>
@@ -254,7 +254,7 @@ export function ProfileView({
                     minLength={2}
                     value={streetAddress}
                     onChange={(e) => setStreetAddress(e.target.value)}
-                    placeholder="مثال: شارع المطاعم — عمارة 12"
+                    placeholder="مثال: شارع المطاعم، عمارة 12"
                     className="w-full rounded-xl border bg-white px-3 py-2 outline-none"
                     style={{ borderColor: "var(--p-border)" }}
                   />
@@ -315,10 +315,10 @@ export function ProfileView({
                 >
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
-                      <span className="font-extrabold">{addr.label}</span>
+                      <span className="font-bold">{addr.label}</span>
                       {addr.isDefault && (
                         <span
-                          className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                          className="rounded-xl px-2 py-0.5 text-[10px] font-bold text-white"
                           style={{ backgroundColor: "var(--p-primary)" }}
                         >
                           افتراضي
@@ -327,7 +327,7 @@ export function ProfileView({
                     </div>
                     <p style={{ color: "var(--p-text-secondary)" }}>
                       {addr.city}
-                      {addr.area ? ` — ${addr.area}` : ""} — {addr.streetAddress}
+                      {addr.area ? `، ${addr.area}` : ""}، {addr.streetAddress}
                       {addr.landmark ? ` (${addr.landmark})` : ""}
                     </p>
                   </div>
@@ -373,7 +373,7 @@ export function ProfileView({
             <span>المدينة والمنطقة</span>
           </span>
           <span className="text-xs font-semibold" style={{ color: "var(--p-text-secondary)" }}>
-            {selectedCity} · {selectedArea}
+            {selectedCity}، {selectedArea}
           </span>
         </button>
 
@@ -387,7 +387,7 @@ export function ProfileView({
             <span>طلباتي وتتبع التوصيل</span>
           </span>
           <span
-            className="tabular-nums rounded-full px-2.5 py-0.5 text-xs font-bold"
+            className="tabular-nums rounded-xl px-2.5 py-0.5 text-xs font-bold"
             style={{ backgroundColor: "var(--p-primary-soft)", color: "var(--p-primary-ink)" }}
           >
             {orderCount}

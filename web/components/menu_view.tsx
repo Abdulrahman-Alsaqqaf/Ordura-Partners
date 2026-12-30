@@ -1,6 +1,6 @@
 import { count_items_ar } from "../plural_ar";
 import { useMemo, useState } from "react";
-import { Clock, Plus, Sparkles, Tag } from "lucide-react";
+import { Clock, Plus, Tag } from "lucide-react";
 import type {
   PartnerCatalogItem,
   PartnerPromotion,
@@ -103,7 +103,7 @@ export function MenuView({
               <div className="flex w-full items-center justify-between gap-2">
                 <h2 className="text-base font-bold">{restaurant.nameAr}</h2>
                 <span
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                  className="inline-flex items-center gap-1 rounded-xl px-2.5 py-0.5 text-xs font-semibold"
                   style={{
                     backgroundColor: "var(--p-primary-soft)",
                     color: "var(--p-primary-ink)",
@@ -114,7 +114,7 @@ export function MenuView({
                 </span>
               </div>
               <p className="text-xs" style={{ color: "var(--p-text-secondary)" }}>
-                {restaurant.cuisineAr} · التوصيل:{" "}
+                {restaurant.cuisineAr}، التوصيل:{" "}
                 <strong className="tabular-nums">
                   {format_yer_display(restaurant.deliveryFeeMinor)}
                 </strong>
@@ -163,8 +163,7 @@ export function MenuView({
           </div>
 
           {activePromoCount > 0 ? (
-            <span className="partner-promo-badge inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="partner-promo-badge inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-bold">
               <span>عروض نشطة على {count_items_ar(activePromoCount)}</span>
             </span>
           ) : (
@@ -182,7 +181,7 @@ export function MenuView({
             key={cat}
             type="button"
             onClick={() => setSelectedCategory(cat)}
-            className="rounded-full border px-3.5 py-1 text-xs font-semibold transition"
+            className="rounded-xl border px-3.5 py-1 text-xs font-semibold transition"
             style={
               selectedCategory === cat
                 ? {
@@ -229,7 +228,7 @@ export function MenuView({
                       <span className="font-mono">
                         {item.externalItemId ?? "NORMALIZED_NAME"}
                       </span>{" "}
-                      · v{item.syncVersion}
+                     ، v{item.syncVersion}
                     </p>
                   </div>
                   {!item.isAvailable && (
@@ -252,7 +251,7 @@ export function MenuView({
                         <Tag className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{pricing.activePromotion.nameAr}</span>
                       </span>
-                      <span className="partner-promo-badge rounded-full px-2 py-0.5 text-[11px] font-bold">
+                      <span className="partner-promo-badge rounded-xl px-2 py-0.5 text-[11px] font-bold">
                         {pricing.activePromotion.badgeAr}
                       </span>
                     </div>
@@ -305,7 +304,7 @@ export function MenuView({
                   )}
                   <span
                     data-testid={`effective-price-${item.internalSku}`}
-                    className="tabular-nums text-base font-extrabold"
+                    className="tabular-nums text-base font-bold"
                     style={{
                       color:
                         pricing.discountMinor > 0 ? "var(--p-promo-badge)" : "var(--p-text-primary)",
