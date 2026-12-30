@@ -8,6 +8,7 @@ import {
   resolve_item_image,
   resolve_restaurant_cover,
 } from "../../shared/media_resolver";
+import { RestaurantLogo } from "./restaurant_logo";
 import {
   ALL_SERVICE_DISTRICTS,
   matches_quick_category,
@@ -309,15 +310,18 @@ export function HomeView({
             )}
           </div>
 
-          <div className="w-full space-y-1 p-4">
-            <div className="flex items-baseline justify-between gap-2">
-              <h3 className="text-lg font-bold">{restaurant.nameAr}</h3>
-              {renderRating(restaurant)}
+          <div className="flex w-full items-center gap-3.5 p-4">
+            <RestaurantLogo restaurant={restaurant} className="size-16 rounded-xl" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <h3 className="text-lg font-bold">{restaurant.nameAr}</h3>
+                {renderRating(restaurant)}
+              </div>
+              <p className="line-clamp-1 text-sm" style={{ color: "var(--p-text-secondary)" }}>
+                {restaurant_place(restaurant)}
+              </p>
+              {renderTerms(restaurant)}
             </div>
-            <p className="line-clamp-1 text-sm" style={{ color: "var(--p-text-secondary)" }}>
-              {restaurant_place(restaurant)}
-            </p>
-            {renderTerms(restaurant)}
           </div>
         </button>
       );
@@ -338,6 +342,10 @@ export function HomeView({
             alt={restaurant.nameAr}
             style={{ viewTransitionName: `cover-${restaurant.tenantId}` }}
             className="h-full w-full object-cover transition duration-300 motion-safe:group-hover:scale-[1.03]"
+          />
+          <RestaurantLogo
+            restaurant={restaurant}
+            className="absolute right-1.5 bottom-1.5 size-10 rounded-full lg:size-12"
           />
         </div>
 

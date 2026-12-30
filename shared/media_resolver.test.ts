@@ -20,9 +20,7 @@ describe("Partner media_resolver", () => {
     expect(
       resolve_restaurant_logo({
         logoImage: "/custom/logo.png",
-        coverImage: null,
         nameAr: "داونتاون",
-        cuisineAr: "كافيه وعصائر",
       }),
     ).toBe("/custom/logo.png");
     expect(
@@ -34,45 +32,40 @@ describe("Partner media_resolver", () => {
     ).toBe("https://cdn.example.com/dish.jpg");
   });
 
-  it("assigns distinct existing local photos to all 7 Sanaa restaurants and matching photos to all 43 items", () => {
-    const publicDir = resolve(process.cwd(), "public");
-    const covers = new Set<string>();
-    let totalItems = 0;
-
-    for (const rest of sanaa_demo_catalog) {
-      const cover = resolve_restaurant_cover({
-        coverImage: null,
-        nameAr: rest.name,
-        cuisineAr: rest.cuisine,
-      });
-      const logo = resolve_restaurant_logo({
-        logoImage: null,
-        coverImage: null,
-        nameAr: rest.name,
-        cuisineAr: rest.cuisine,
-      });
-      covers.add(cover);
-      expect(cover).not.toBe("/images/feast_cover.jpg");
-      expect(existsSync(resolve(publicDir, cover.slice(1)))).toBe(true);
-      expect(existsSync(resolve(publicDir, logo.slice(1)))).toBe(true);
-
-      for (const item of rest.items) {
-        totalItems += 1;
-        const img = resolve_item_image({
-          imageUrl: null,
-          nameAr: item.name,
-          categoryAr: item.category,
-        });
-        expect(img, `item ${rest.slug}/${item.sku} should map to a specific food photo`).not.toBe(
-          "/images/feast_cover.jpg",
-        );
-        expect(existsSync(resolve(publicDir, img.slice(1))), `missing asset ${img}`).toBe(true);
-      }
+  it("gives each of the 43 Sanaa dishes a photo of its own", () => {
+    const photos = sanaa_demo_catalog.flatMap((rest) =>
+      rest.items.map((item) =>
+        resolve_item_image({ imageUrl: null, nameAr: item.name, categoryAr: item.category }),
+      ),
+    );
+    expect(photos).toHaveLength(43);
+    expect(new Set(photos).size).toBe(43);
+    for (const photo of photos) {
+      expect(photo).toMatch(/^\/media\//);
+      expect(existsSync(resolve(process.cwd(), "public", photo.slice(1))), `missing ${photo}`).toBe(true);
     }
+  });
 
-    expect(sanaa_demo_catalog).toHaveLength(7);
+  it("gives each Sanaa restaurant its own cover and logo, and invents no logo", () => {
+    const covers = new Set<string>();
+    const withoutLogo: string[] = [];
+    for (const rest of sanaa_demo_catalog) {
+      const cover = resolve_restaurant_cover({ nameAr: rest.name, cuisineAr: rest.cuisine });
+      covers.add(cover);
+      expect(existsSync(resolve(process.cwd(), "public", cover.slice(1))), `missing ${cover}`).toBe(true);
+      const logo = resolve_restaurant_logo({ nameAr: rest.name });
+      if (logo === null) withoutLogo.push(rest.name);
+      else expect(existsSync(resolve(process.cwd(), "public", logo.slice(1))), `missing ${logo}`).toBe(true);
+    }
     expect(covers.size).toBe(7);
-    expect(totalItems).toBe(43);
+    expect(withoutLogo).toEqual(["داونتاون"]);
+  });
+
+  it("prefers the restaurant's own pictures to a stored generic placeholder", () => {
+    expect(
+      resolve_restaurant_cover({ coverImage: "/images/feast_cover.jpg", nameAr: "مطعم القلعة", cuisineAr: "" }),
+    ).toBe("/media/sanaa-castle/cover.webp");
+    expect(resolve_restaurant_logo({ logoImage: "/images/yemeni_mandi.jpg", nameAr: "مطعم غير معروف" })).toBeNull();
   });
 });
 
