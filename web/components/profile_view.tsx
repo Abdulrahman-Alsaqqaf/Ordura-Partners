@@ -362,7 +362,7 @@ export function ProfileView({
       )}
 
       {/* Quick Actions */}
-      <div className="partner-surface divide-y rounded-3xl" style={{ borderColor: "var(--p-border)" }}>
+      <div className="partner-surface divide-y divide-[var(--p-border)] rounded-3xl" style={{ borderColor: "var(--p-border)" }}>
         <button
           type="button"
           onClick={onOpenLocation}

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { with_view_transition } from "./view_transition";
 import { RefreshCw, Share, X } from "lucide-react";
 import { is_partner_brand_key, PARTNER_BRANDS, type PartnerBrandKey } from "../shared/brands";
 import type {
@@ -140,6 +141,22 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
   const [data, setData] = useState<PartnerBootstrapPayload | null>(null);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [activeScreen, setActiveScreen] = useState<AppScreenKey>("home");
+  const homeScrollRef = useRef(0);
+  const shownScreenRef = useRef<AppScreenKey>("home");
+
+  const navigateTo = useCallback((screen: AppScreenKey) => {
+    if (shownScreenRef.current === "home") homeScrollRef.current = document.documentElement.scrollTop;
+    with_view_transition(() => setActiveScreen(screen));
+  }, []);
+
+  // Every screen opens at its top. Going back from a restaurant returns to the same place in the list.
+  useLayoutEffect(() => {
+    const previous = shownScreenRef.current;
+    if (previous === activeScreen) return;
+    shownScreenRef.current = activeScreen;
+    document.documentElement.scrollTop =
+      previous === "restaurant" && activeScreen === "home" ? homeScrollRef.current : 0;
+  }, [activeScreen]);
   const [selectedTenantId, setSelectedTenantId] = useState<string>(initialCart.tenantId);
   const [selectedBranchId, setSelectedBranchId] = useState<string>(initialCart.branchId);
   const selectedCity = SERVICE_CITY;
@@ -169,6 +186,13 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
   const [iosGuideOpen, setIosGuideOpen] = useState(false);
   const [swUpdateReg, setSwUpdateReg] = useState<ServiceWorkerRegistration | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "info" | "error"; text: string } | null>(null);
+
+  // Good news leaves by itself. An error stays until it is read and closed.
+  useEffect(() => {
+    if (feedback?.kind !== "info") return undefined;
+    const timer = window.setTimeout(() => setFeedback(null), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
 
   // Kept strictly stable across retries for the same cart submission -> guarantees ZERO duplicates!
   const pendingReqIdRef = useRef<string | null>(null);
@@ -382,6 +406,11 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
     }
   }, [activeRestaurant, activeBranch, cart, activeCatalog, activePromotions]);
 
+  const openCart = () => {
+    setFeedback(null); // The cart itself shows what was added.
+    setCartOpen(true);
+  };
+
   const handleOpenRestaurant = (tenantId: string) => {
     const rest = data?.restaurants.find((r) => r.tenantId === tenantId);
     if (!rest) return;
@@ -389,11 +418,13 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
       setCart([]);
       pendingReqIdRef.current = null;
     }
-    setSelectedTenantId(tenantId);
     const defaultBr = rest.branches.find((b) => b.isActive) ?? rest.branches[0];
-    if (defaultBr) setSelectedBranchId(defaultBr.branchId);
-    setActiveScreen("restaurant");
-    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+    if (shownScreenRef.current === "home") homeScrollRef.current = document.documentElement.scrollTop;
+    with_view_transition(() => {
+      setSelectedTenantId(tenantId);
+      if (defaultBr) setSelectedBranchId(defaultBr.branchId);
+      setActiveScreen("restaurant");
+    });
   };
 
   const handleAddToCart = (item: PartnerCatalogItem, modifierIds: readonly string[], quantity = 1) => {
@@ -683,7 +714,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
         selectedCity={selectedCity}
         selectedArea={selectedArea}
         activeScreen={activeScreen}
-        onNavigate={setActiveScreen}
+        onNavigate={navigateTo}
         onOpenLocation={() => setLocationOpen(true)}
         onOpenAuth={() => {
           setAuthError(null);
@@ -693,7 +724,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
         cartItemCount={cartItemCount}
         cartTotalMinor={cartTotalMinor}
         orderCount={customerOrders.length}
-        onOpenCart={() => setCartOpen(true)}
+        onOpenCart={openCart}
       />
 
       {client?.mode === "bff" && (
@@ -728,19 +759,6 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
       )}
 
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-5">
-        {feedback && (
-          <div
-            role={feedback.kind === "error" ? "alert" : "status"}
-            className={`rounded-2xl border px-4 py-3 text-xs font-semibold ${
-              feedback.kind === "error"
-                ? "border-rose-300 bg-rose-50 text-rose-900"
-                : "border-emerald-300 bg-emerald-50 text-emerald-950"
-            }`}
-          >
-            {feedback.text}
-          </div>
-        )}
-
         {bootstrapError && !data ? (
           <div className="partner-surface rounded-3xl p-8 text-center">
             <h2 className="text-base font-extrabold">تعذّر تحميل المطاعم حالياً</h2>
@@ -780,7 +798,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
             selectedBranchId={activeBranch?.branchId ?? selectedBranchId}
             catalog={activeCatalog}
             promotions={activePromotions}
-            onBack={() => setActiveScreen("home")}
+            onBack={() => navigateTo("home")}
             onSelectBranch={(bId) => {
               setSelectedBranchId(bId);
               setCart([]);
@@ -822,17 +840,39 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
             onSetDefaultAddress={handleSetDefaultAddress}
             onDeleteAddress={handleDeleteAddress}
             onOpenLocation={() => setLocationOpen(true)}
-            onOpenOrders={() => setActiveScreen("orders")}
+            onOpenOrders={() => navigateTo("orders")}
           />
         )}
       </main>
+
+      {feedback && (
+        <div
+          key={feedback.text}
+          role={feedback.kind === "error" ? "alert" : "status"}
+          className={`partner-toast fixed inset-x-4 z-[60] mx-auto flex max-w-md items-center gap-2 rounded-2xl border py-1.5 pe-1.5 ps-4 text-sm font-semibold shadow-lg ${
+            feedback.kind === "error"
+              ? "top-20 border-rose-300 bg-rose-50 text-rose-900"
+              : "bottom-24 border-emerald-300 bg-emerald-50 text-emerald-950 md:bottom-8"
+          }`}
+        >
+          <span className="min-w-0 flex-1 py-1.5">{feedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="إغلاق الرسالة"
+            className="grid size-10 shrink-0 place-items-center rounded-xl hover:bg-black/5"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       <BottomNav
         activeScreen={activeScreen}
         cartItemCount={cartItemCount}
         orderCount={customerOrders.length}
-        onNavigate={setActiveScreen}
-        onOpenCart={() => setCartOpen(true)}
+        onNavigate={navigateTo}
+        onOpenCart={openCart}
       />
 
       <LocationModal

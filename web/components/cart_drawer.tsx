@@ -77,7 +77,7 @@ export function CartDrawer({
       aria-label="سلة المشتريات"
     >
       <div
-        className="flex h-full w-full max-w-md flex-col justify-between overflow-y-auto shadow-2xl"
+        className="partner-drawer flex h-full w-full max-w-md flex-col justify-between overflow-y-auto shadow-2xl"
         style={{ backgroundColor: "var(--p-surface)", color: "var(--p-text-primary)" }}
       >
         <div
