@@ -1,4 +1,5 @@
 import { count_items_ar } from "../plural_ar";
+import { restaurant_subtitle } from "../restaurant_subtitle";
 import { ArrowRight, Clock, Plus, Sparkles, Star, Tag } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { PartnerCatalogItem, PartnerPromotion, PartnerRestaurant } from "../../shared/models";
@@ -81,7 +82,7 @@ export function RestaurantDetailView({
                 <h2 className="text-lg font-black sm:text-2xl">{restaurant.nameAr}</h2>
               </div>
               <p className="line-clamp-2 text-xs leading-relaxed text-white sm:text-sm">
-                {restaurant.descriptionAr || restaurant.cuisineAr}
+                {restaurant_subtitle(restaurant)}
               </p>
             </div>
           </div>
