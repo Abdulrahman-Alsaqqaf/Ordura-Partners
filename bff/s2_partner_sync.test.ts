@@ -30,13 +30,13 @@ it("isolates partner sync failures and retries a catalog update without duplicat
   };
   const a = catalog_update("partner_a");
   const b = catalog_update("partner_b");
-  const post = (brand: PartnerBrandKey, path: string, body: unknown, signal?: AbortSignal) =>
+  const post = (brand: PartnerBrandKey, path: string, body: unknown, signal?: AbortSignal, key = "catalog-test-001") =>
     fetch(`http://127.0.0.1:${port}/api/sim/${brand}/sync/${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "X-Partner-Sync-Token": token,
-        "Idempotency-Key": "catalog-test-001",
+        "Idempotency-Key": key,
         "X-Correlation-ID": "sync-test-001",
       },
       body: JSON.stringify(body),
@@ -65,9 +65,19 @@ it("isolates partner sync failures and retries a catalog update without duplicat
     expect(wrongStore.status).toBe(404);
     expect(await wrongStore.json()).toMatchObject({ error: "STORE_NOT_FOUND", retryable: false });
 
-    const unsupported = await post("partner_b", "promotions", { external_store_id: b.external_store_id });
-    expect(unsupported.status).toBe(422);
-    expect(await unsupported.json()).toMatchObject({ error: "CAPABILITY_UNSUPPORTED", retryable: false });
+    const offer = await post("partner_b", "promotions", {
+      external_store_id: b.external_store_id,
+      syncVersion: 1,
+      action: "UPSERT",
+      promotion: {
+        promotionId: "offer-b", nameAr: "عرض", badgeAr: "خصم 10%", discountType: "PERCENTAGE", discountValue: 10,
+        targetItemIds: [b.items[0]!.canonicalMenuItemId], targetBranchIds: [],
+        startsAtIso: "2030-01-01T00:00:00Z", endsAtIso: "2030-01-05T00:00:00Z", isActive: true, syncVersion: 1,
+      },
+    }, undefined, "offer-test-001");
+    expect(await offer.json()).toMatchObject({ outcome: "APPLIED" });
+    expect(store.get_promotions("partner_b", b.tenantId).find((promotion) => promotion.promotionId === "offer-b"))
+      .toMatchObject({ startsAtIso: "2030-01-01T00:00:00Z", endsAtIso: "2030-01-05T00:00:00Z" });
 
     const appliedA = await post("partner_a", "catalog", a);
     expect(appliedA.headers.get("X-Correlation-ID")).toBe("sync-test-001");

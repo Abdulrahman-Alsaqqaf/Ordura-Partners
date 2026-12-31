@@ -243,6 +243,8 @@ describe.skipIf(!hasPg)("order status sync into the PostgreSQL store", () => {
     expect(sent).toHaveLength(2);
     const saved = await poolA.query("SELECT state FROM partner_webhook_deliveries WHERE delivery_id=$1", [`dlv-partner_a-${ref}-r2-cancelled`]);
     expect(saved.rows).toEqual([{ state: "RETRYING" }]);
+    // Left behind, it would be picked up by the recovery scans of the other tests.
+    await poolA.query("UPDATE partner_webhook_deliveries SET state = 'SETTLED' WHERE delivery_id = $1", [`dlv-partner_a-${ref}-r2-cancelled`]);
   });
 
   it("answers 404 for an order it does not have", async () => {
