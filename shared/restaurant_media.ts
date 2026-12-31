@@ -2,7 +2,7 @@
  * Logos and dish photos of the seven Sanaa restaurants, under `/media/<slug>/`.
  *
  * Every picture is a real photograph or the restaurant's own logo. Where each one comes from
- * and its licence are in `docs/photo_sources.md` and, for customers, `/photo-credits.html`.
+ * and its licence are in `docs/photo_sources.md`.
  */
 export interface RestaurantMedia {
   readonly slug: string;
