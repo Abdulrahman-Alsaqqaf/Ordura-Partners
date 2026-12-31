@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
 import {
-  Camera,
   Check,
   Download,
   Home,
@@ -409,13 +408,6 @@ export function ProfileView({
             {isInstalled ? "جاهز" : "إضافة للشاشة الرئيسية"}
           </span>
         </button>
-        <a
-          href="/photo-credits.html"
-          className="flex w-full items-center gap-3 px-5 py-4 text-sm font-bold hover:bg-black/[0.02]"
-        >
-          <Camera className="h-5 w-5" style={{ color: "var(--p-primary)" }} aria-hidden="true" />
-          مصادر الصور
-        </a>
       </div>
     </section>
   );
