@@ -30,6 +30,14 @@ export class PartnerStoreError extends Error {
   }
 }
 
+/**
+ * Answer for a repeated idempotency key. A refused update stays refused: "duplicate" means that the
+ * first copy took effect, and ORDURA records the version as live in the app when it hears it.
+ */
+export function replay_outcome(earlier: string): InboundSyncAuditEntry["outcome"] {
+  return earlier === "STALE_VERSION_IGNORED" ? "STALE_VERSION_IGNORED" : "DUPLICATE_IGNORED";
+}
+
 export interface CreateOrderInput {
   readonly tenantId: string;
   readonly branchId: string;

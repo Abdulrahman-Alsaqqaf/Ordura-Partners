@@ -27,6 +27,8 @@ import {
   normalize_phone,
   verify_password,
 } from "./auth_crypto.ts";
+import type { PoolClient } from "pg";
+import { find_same_dish } from "./catalog_match.ts";
 import type { PartnerPgPool } from "./db/pool_factory.ts";
 import {
   build_partner_a_order_upsert_payload,
@@ -38,6 +40,7 @@ import {
 import type { OutboundDeliveryTransport } from "./partner_sim_store.ts";
 import {
   PartnerStoreError,
+  replay_outcome,
   type CreateOrderInput,
   type LoginCustomerInput,
   type PartnerBffMode,
@@ -310,6 +313,7 @@ export class PgPartnerStore implements PartnerBffStore {
     this.stopping = true;
     clearInterval(this.timer);
     await this.sweep;
+    await Promise.all(this.background);
     await Promise.all([this.pools.partner_a.end(), this.pools.partner_b.end()]);
   }
 
@@ -854,7 +858,7 @@ export class PgPartnerStore implements PartnerBffStore {
     brand: PartnerBrandKey,
     payload: OrduraOrderStatusSyncPayload,
   ): Promise<{ readonly outcome: InboundSyncAuditEntry["outcome"]; readonly orderRef: string | null }> {
-    const nowIso = payload.occurredAtIso || this.nowFn().toISOString();
+    let report: OutboxRow | null = null;
     const client = await this.pools[brand].connect();
     try {
       await client.query("BEGIN");
@@ -867,8 +871,9 @@ export class PgPartnerStore implements PartnerBffStore {
         [brand, payload.idempotencyKey, payload.orduraOrderId, payload.version],
       );
       if ((claim.rowCount ?? 0) === 0) {
+        const outcome = await this.outcome_of_key(client, brand, payload.idempotencyKey);
         await client.query("COMMIT");
-        return { outcome: "DUPLICATE_IGNORED", orderRef: payload.externalOrderId };
+        return { outcome, orderRef: payload.externalOrderId };
       }
 
       const orderRes = await client.query(
@@ -879,13 +884,7 @@ export class PgPartnerStore implements PartnerBffStore {
       );
       const orderRow = orderRes.rows[0];
       if (!orderRow) {
-        await client.query(
-          `UPDATE partner_sync_idempotency_keys SET outcome = 'STALE_VERSION_IGNORED'
-           WHERE brand_key = $1 AND idempotency_key = $2`,
-          [brand, payload.idempotencyKey],
-        );
-        await client.query("COMMIT");
-        return { outcome: "STALE_VERSION_IGNORED", orderRef: null };
+        throw new PartnerStoreError("ORDER_NOT_FOUND", 404, `الطلب غير موجود: ${payload.externalOrderId}`);
       }
 
       const entityKey = `order_ops:${payload.externalOrderId}`;
@@ -901,8 +900,13 @@ export class PgPartnerStore implements PartnerBffStore {
          FOR UPDATE`,
         [brand, entityKey],
       );
-      const prevVersion = to_num(verRes.rows[0]?.sync_version ?? 0);
-      if (payload.version < prevVersion) {
+      const currentStatus = String(orderRow.status) as CanonicalOrderStatus;
+      const nextStatus = ORDURA_OPS_TO_CANONICAL[payload.operationalStatus];
+      const isFinal = currentStatus === "CANCELLED" || currentStatus === "DELIVERED";
+      const goesBack = nextStatus !== currentStatus && (isFinal
+        || nextStatus !== "CANCELLED"
+          && CANONICAL_STATUS_SEQUENCE.indexOf(nextStatus) < CANONICAL_STATUS_SEQUENCE.indexOf(currentStatus));
+      if (payload.version < to_num(verRes.rows[0]?.sync_version ?? 0) || goesBack) {
         await client.query(
           `UPDATE partner_sync_idempotency_keys SET outcome = 'STALE_VERSION_IGNORED'
            WHERE brand_key = $1 AND idempotency_key = $2`,
@@ -912,35 +916,18 @@ export class PgPartnerStore implements PartnerBffStore {
         return { outcome: "STALE_VERSION_IGNORED", orderRef: payload.externalOrderId };
       }
 
-      const nextStatus = ORDURA_OPS_TO_CANONICAL[payload.operationalStatus];
-      const sourceStatusRaw = map_status_for_partner(brand, nextStatus);
-      const prevTimeline = Array.isArray(orderRow.status_timeline_json)
-        ? (orderRow.status_timeline_json as PartnerOrderRecord["statusTimeline"])
-        : [];
-      const nextTimeline = [...prevTimeline, { status: nextStatus, sourceStatusRaw, atIso: nowIso }];
-      const nextRev = to_num(orderRow.revision_seq) + 1;
-
+      if (nextStatus !== currentStatus) {
+        report = (await this.write_status_change(client, brand, orderRow, nextStatus, {
+          cancelReason: payload.reason ?? undefined,
+        })).outboxRow;
+        await client.query(
+          `UPDATE partner_orders SET ordura_reject_reason = $3 WHERE brand_key = $1 AND order_ref = $2`,
+          [brand, payload.externalOrderId, payload.reason ?? null],
+        );
+      }
       await client.query(
-        `UPDATE partner_orders
-         SET status = $3,
-             source_status_raw = $4,
-             revision_seq = $5,
-             status_timeline_json = $6::jsonb,
-             ordura_operational_status = $7,
-             ordura_reject_reason = $8,
-             updated_at_iso = $9
-         WHERE brand_key = $1 AND order_ref = $2`,
-        [
-          brand,
-          payload.externalOrderId,
-          nextStatus,
-          sourceStatusRaw,
-          nextRev,
-          JSON.stringify(nextTimeline),
-          payload.operationalStatus,
-          payload.reason ?? null,
-          nowIso,
-        ],
+        `UPDATE partner_orders SET ordura_operational_status = $3 WHERE brand_key = $1 AND order_ref = $2`,
+        [brand, payload.externalOrderId, payload.operationalStatus],
       );
       await client.query(
         `UPDATE partner_entity_sync_versions
@@ -954,13 +941,14 @@ export class PgPartnerStore implements PartnerBffStore {
         [brand, payload.idempotencyKey],
       );
       await client.query("COMMIT");
-      return { outcome: "APPLIED", orderRef: payload.externalOrderId };
     } catch (err) {
       await client.query("ROLLBACK").catch(() => undefined);
       throw err;
     } finally {
       client.release();
     }
+    if (report) this.dispatch_later(report);
+    return { outcome: "APPLIED", orderRef: payload.externalOrderId };
   }
 
   // --- Atomic Inbound Sync Receivers (`ORDURA -> Partner`) ---
@@ -1055,11 +1043,67 @@ export class PgPartnerStore implements PartnerBffStore {
     }
   }
 
+  private async outcome_of_key(client: PoolClient, brand: PartnerBrandKey, key: string) {
+    const res = await client.query(
+      `SELECT outcome FROM partner_sync_idempotency_keys WHERE brand_key = $1 AND idempotency_key = $2`,
+      [brand, key],
+    );
+    return replay_outcome(String(res.rows[0]?.outcome ?? ""));
+  }
+
+  /** Leaves one row for the dish being written, and moves offers that name them to its ID. */
+  private async merge_same_dish(
+    client: PoolClient,
+    brand: PartnerBrandKey,
+    tenantId: string,
+    incoming: PartnerCatalogItem,
+    idsInRequest: ReadonlySet<string>,
+  ): Promise<void> {
+    const menu = await client.query(
+      `SELECT canonical_menu_item_id, external_item_id, name_ar FROM partner_catalog_items
+       WHERE brand_key = $1 AND tenant_id = $2`,
+      [brand, tenantId],
+    );
+    const sameDish = find_same_dish(
+      menu.rows.map((row) => ({
+        canonicalMenuItemId: String(row.canonical_menu_item_id),
+        externalItemId: row.external_item_id === null ? null : String(row.external_item_id),
+        nameAr: String(row.name_ar),
+      })),
+      incoming,
+      idsInRequest,
+    );
+    if (sameDish.length === 0) return;
+    // The app's own row takes the new ID, so that it keeps its photo; any further copy goes.
+    if (!menu.rows.some((row) => String(row.canonical_menu_item_id) === incoming.canonicalMenuItemId)) {
+      await client.query(
+        `UPDATE partner_catalog_items SET canonical_menu_item_id = $4
+         WHERE brand_key = $1 AND tenant_id = $2 AND canonical_menu_item_id = $3`,
+        [brand, tenantId, sameDish[0], incoming.canonicalMenuItemId],
+      );
+    }
+    await client.query(
+      `DELETE FROM partner_catalog_items
+       WHERE brand_key = $1 AND tenant_id = $2 AND canonical_menu_item_id = ANY($3::text[])`,
+      [brand, tenantId, sameDish],
+    );
+    await client.query(
+      `UPDATE partner_promotions p
+       SET target_item_ids_json = (
+             SELECT jsonb_agg(DISTINCT CASE WHEN id = ANY($3::text[]) THEN $4 ELSE id END)
+             FROM jsonb_array_elements_text(p.target_item_ids_json) AS id),
+           updated_at = NOW()
+       WHERE brand_key = $1 AND tenant_id = $2 AND target_item_ids_json ?| $3::text[]`,
+      [brand, tenantId, sameDish, incoming.canonicalMenuItemId],
+    );
+  }
+
   async apply_catalog_sync(
     brand: PartnerBrandKey,
     payload: CatalogSyncPayload,
   ): Promise<{ readonly outcome: InboundSyncAuditEntry["outcome"]; readonly appliedCount: number }> {
     const nowIso = this.nowFn().toISOString();
+    const idsInRequest = new Set(payload.items.map((i) => i.canonicalMenuItemId));
     const client = await this.pools[brand].connect();
     try {
       await client.query("BEGIN");
@@ -1073,11 +1117,12 @@ export class PgPartnerStore implements PartnerBffStore {
       );
 
       if ((claim.rowCount ?? 0) === 0) {
+        const outcome = await this.outcome_of_key(client, brand, payload.idempotencyKey);
         await client.query(
           `INSERT INTO partner_sync_audit_log (
              brand_key, idempotency_key, received_at_iso, entity_type, entity_id,
              sync_version, outcome, summary_ar
-           ) VALUES ($1, $2, $3, 'CATALOG_ITEM', $4, $5, 'DUPLICATE_IGNORED', $6)`,
+           ) VALUES ($1, $2, $3, 'CATALOG_ITEM', $4, $5, $7, $6)`,
           [
             brand,
             payload.idempotencyKey,
@@ -1085,10 +1130,11 @@ export class PgPartnerStore implements PartnerBffStore {
             payload.tenantId,
             payload.syncVersion,
             `تجاهل مزامنة كتالوج مكررة (${payload.idempotencyKey})`,
+            outcome,
           ],
         );
         await client.query("COMMIT");
-        return { outcome: "DUPLICATE_IGNORED", appliedCount: 0 };
+        return { outcome, appliedCount: 0 };
       }
 
       let appliedCount = 0;
@@ -1127,6 +1173,7 @@ export class PgPartnerStore implements PartnerBffStore {
           continue;
         }
 
+        await this.merge_same_dish(client, brand, payload.tenantId, incoming, idsInRequest);
         const hasImageUrl = Object.prototype.hasOwnProperty.call(incoming, "imageUrl");
         const hasIsPopular = Object.prototype.hasOwnProperty.call(incoming, "isPopular");
         await client.query(
@@ -1238,11 +1285,12 @@ export class PgPartnerStore implements PartnerBffStore {
       );
 
       if ((claim.rowCount ?? 0) === 0) {
+        const outcome = await this.outcome_of_key(client, brand, payload.idempotencyKey);
         await client.query(
           `INSERT INTO partner_sync_audit_log (
              brand_key, idempotency_key, received_at_iso, entity_type, entity_id,
              sync_version, outcome, summary_ar
-           ) VALUES ($1, $2, $3, $4, $5, $6, 'DUPLICATE_IGNORED', $7)`,
+           ) VALUES ($1, $2, $3, $4, $5, $6, $8, $7)`,
           [
             brand,
             payload.idempotencyKey,
@@ -1251,10 +1299,11 @@ export class PgPartnerStore implements PartnerBffStore {
             payload.promotion.promotionId,
             payload.syncVersion,
             `تجاهل مزامنة عرض مكررة (${payload.promotion.nameAr})`,
+            outcome,
           ],
         );
         await client.query("COMMIT");
-        return { outcome: "DUPLICATE_IGNORED" };
+        return { outcome };
       }
 
       const entityKey = `promo:${payload.tenantId}:${payload.promotion.promotionId}`;
@@ -1572,6 +1621,99 @@ export class PgPartnerStore implements PartnerBffStore {
     };
   }
 
+  /** Moves an order one step and queues the event that tells ORDURA, in the caller's transaction. */
+  private async write_status_change(
+    client: PoolClient,
+    brand: PartnerBrandKey,
+    orderRow: Record<string, unknown>,
+    nextStatus: CanonicalOrderStatus,
+    options?: { readonly cancelReason?: string; readonly omitPartnerBNoticeId?: boolean },
+  ): Promise<{ readonly updatedBase: PartnerOrderRecord; readonly outboxRow: OutboxRow }> {
+    const orderRef = String(orderRow.order_ref);
+    const nowIso = this.nowFn().toISOString();
+    const sourceStatusRaw = map_status_for_partner(brand, nextStatus);
+    const nextRevision = to_num(orderRow.revision_seq) + 1;
+    const curTimeline = Array.isArray(orderRow.status_timeline_json)
+      ? (orderRow.status_timeline_json as PartnerOrderRecord["statusTimeline"])
+      : [];
+    const nextTimeline = [...curTimeline, { status: nextStatus, sourceStatusRaw, atIso: nowIso }];
+
+    const updRes = await client.query(
+      `UPDATE partner_orders
+       SET revision_seq = $3,
+           status = $4,
+           source_status_raw = $5,
+           status_timeline_json = $6::jsonb,
+           updated_at_iso = $7
+       WHERE brand_key = $1 AND order_ref = $2
+       RETURNING *`,
+      [
+        brand,
+        orderRef,
+        nextRevision,
+        nextStatus,
+        sourceStatusRaw,
+        JSON.stringify(nextTimeline),
+        nowIso,
+      ],
+    );
+    const updatedBase = map_order_row(updRes.rows[0], []);
+
+    const deliveryId = `dlv-${brand}-${orderRef}-r${nextRevision}-${nextStatus.toLowerCase()}`;
+    const payloadObj =
+      brand === "partner_a"
+        ? build_partner_a_status_change_payload({
+            order: updatedBase,
+            eventId: `evt-${brand}-${orderRef}-r${nextRevision}`,
+            occurredAtIso: nowIso,
+            cancelReason: options?.cancelReason,
+          })
+        : build_partner_b_ticket_state_payload({
+            order: updatedBase,
+            noticeId: options?.omitPartnerBNoticeId
+              ? null
+              : `ntc-${brand}-${orderRef}-r${nextRevision}`,
+            occurredAtIso: nowIso,
+            cancelReason: options?.cancelReason,
+          });
+    const outboxRow: OutboxRow = {
+      delivery_id: deliveryId,
+      order_ref: orderRef,
+      brand_key: brand,
+      tenant_id: updatedBase.tenantId,
+      path: `/api/v1/ingest/${PARTNER_BRANDS[brand].sourceCode}`,
+      raw_body_utf8: JSON.stringify(payloadObj),
+      event_kind: "STATUS_CHANGE",
+      canonical_status: nextStatus,
+      source_status_raw: sourceStatusRaw,
+    };
+    await client.query(
+      `INSERT INTO partner_webhook_outbox (
+         delivery_id, order_ref, brand_key, path, raw_body_utf8,
+         event_kind, canonical_status, source_status_raw
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        outboxRow.delivery_id,
+        outboxRow.order_ref,
+        outboxRow.brand_key,
+        outboxRow.path,
+        outboxRow.raw_body_utf8,
+        outboxRow.event_kind,
+        outboxRow.canonical_status,
+        outboxRow.source_status_raw,
+      ],
+    );
+    return { updatedBase, outboxRow };
+  }
+
+  /** Sends after the reply. The outbox row is already saved, so the sweep covers any failure. */
+  private dispatch_later(entry: OutboxRow): void {
+    const task = this.dispatch(entry, { background: true })
+      .then(() => undefined, () => console.error("Partner delivery deferred", entry.brand_key))
+      .finally(() => this.background.delete(task));
+    this.background.add(task);
+  }
+
   async update_order_status(
     brand: PartnerBrandKey,
     orderRef: string,
@@ -1637,79 +1779,7 @@ export class PgPartnerStore implements PartnerBffStore {
         }
       }
 
-      const nowIso = this.nowFn().toISOString();
-      const sourceStatusRaw = map_status_for_partner(brand, nextStatus);
-      const nextRevision = to_num(curRow.revision_seq) + 1;
-      const curTimeline = Array.isArray(curRow.status_timeline_json)
-        ? (curRow.status_timeline_json as PartnerOrderRecord["statusTimeline"])
-        : [];
-      const nextTimeline = [...curTimeline, { status: nextStatus, sourceStatusRaw, atIso: nowIso }];
-
-      const updRes = await client.query(
-        `UPDATE partner_orders
-         SET revision_seq = $3,
-             status = $4,
-             source_status_raw = $5,
-             status_timeline_json = $6::jsonb,
-             updated_at_iso = $7
-         WHERE brand_key = $1 AND order_ref = $2
-         RETURNING *`,
-        [
-          brand,
-          orderRef,
-          nextRevision,
-          nextStatus,
-          sourceStatusRaw,
-          JSON.stringify(nextTimeline),
-          nowIso,
-        ],
-      );
-      updatedBase = map_order_row(updRes.rows[0], []);
-
-      const deliveryId = `dlv-${brand}-${orderRef}-r${nextRevision}-${nextStatus.toLowerCase()}`;
-      const payloadObj =
-        brand === "partner_a"
-          ? build_partner_a_status_change_payload({
-              order: updatedBase,
-              eventId: `evt-${brand}-${orderRef}-r${nextRevision}`,
-              occurredAtIso: nowIso,
-              cancelReason: options?.cancelReason,
-            })
-          : build_partner_b_ticket_state_payload({
-              order: updatedBase,
-              noticeId: options?.omitPartnerBNoticeId
-                ? null
-                : `ntc-${brand}-${orderRef}-r${nextRevision}`,
-              occurredAtIso: nowIso,
-              cancelReason: options?.cancelReason,
-            });
-      outboxRow = {
-        delivery_id: deliveryId,
-        order_ref: orderRef,
-        brand_key: brand,
-        tenant_id: updatedBase.tenantId,
-        path: `/api/v1/ingest/${PARTNER_BRANDS[brand].sourceCode}`,
-        raw_body_utf8: JSON.stringify(payloadObj),
-        event_kind: "STATUS_CHANGE",
-        canonical_status: nextStatus,
-        source_status_raw: sourceStatusRaw,
-      };
-      await client.query(
-        `INSERT INTO partner_webhook_outbox (
-           delivery_id, order_ref, brand_key, path, raw_body_utf8,
-           event_kind, canonical_status, source_status_raw
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [
-          outboxRow.delivery_id,
-          outboxRow.order_ref,
-          outboxRow.brand_key,
-          outboxRow.path,
-          outboxRow.raw_body_utf8,
-          outboxRow.event_kind,
-          outboxRow.canonical_status,
-          outboxRow.source_status_raw,
-        ],
-      );
+      ({ updatedBase, outboxRow } = await this.write_status_change(client, brand, curRow, nextStatus, options));
       await client.query("COMMIT");
     } catch (err) {
       await client.query("ROLLBACK").catch(() => undefined);
@@ -1896,6 +1966,7 @@ export class PgPartnerStore implements PartnerBffStore {
   private timer?: ReturnType<typeof setInterval>;
   private sweep?: Promise<void>;
   private stopping = false;
+  private readonly background = new Set<Promise<void>>();
 
   start_recovery(): void {
     if (this.timer || this.mode !== "live" || !this.transport || this.stopping) return;

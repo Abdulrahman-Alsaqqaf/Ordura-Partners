@@ -66,7 +66,7 @@ Ordura-Partners/
 ### النواقص الموثّقة في عقد ORDURA `v2.3.0` (لا توجد Endpoints لها حالياً)
 1. **قراءة الكتالوج والأسعار والتوفر للشركاء:** مسارات `/api/v1/catalog/*` تتطلب `Bearer JWT` لمستخدم مطعم ولا تتضمن `base_price` أو `description` أو `is_available` أو `promotions`.
 2. **قراءة حالة الطلب القانونية للشركاء:** مسارات `/api/v1/orders/*` تتطلب `Bearer JWT` لمستخدم مطعم؛ المتاح للشريك هو إيصال الاستيعاب `derived_state` فقط عبر `/api/v1/ingest/events/{raw_event_id}`.
-3. **المزامنة الصادرة (`ORDURA → Partner`):** منفَّذة محلياً على فرع التطوير في ORDURA (`S6`, `ADR-007`, `Migration 012`) ومتصلة مباشرةً بمسارات `/api/sim/:brand/sync/{catalog|promotions|reconcile}` المحمية بـ `X-Partner-Sync-Token` مع حفظ دائم ومنع التكرار ورفض النسخ الأقدم (`STALE_VERSION_IGNORED`).
+3. **المزامنة الصادرة (`ORDURA → Partner`):** منفَّذة محلياً على فرع التطوير في ORDURA (`S6`, `ADR-007`, `Migration 012`) ومتصلة مباشرةً بمسارات `/api/sim/:brand/sync/{catalog|promotions|reconcile}` المحمية بـ `X-Partner-Sync-Token` مع حفظ دائم ومنع التكرار ورفض النسخ الأقدم (`STALE_VERSION_IGNORED`)، ويتكرر الرد نفسه إذا أعيد إرسال طلب مرفوض. الصنف الموجود في التطبيق يُعرَف برقمه في التطبيق، وبالاسم المطابق فقط إذا لم يكن لأي من الطرفين رقم، فلا تُضاف نسخة ثانية عند الربط. حالة الطلب القادمة من ORDURA لا تعود إلى خطوة سابقة، ويُبلَّغ ORDURA بالحالة الجديدة عبر صندوق الإرسال، والطلب غير الموجود جوابه `404`.
 4. **بروتوكول التوقيع الإنتاجي (`OD-07`):** المتاح حالياً `ORDURA-DEV-AUTH-v1` (بيئتا `development` و`testing` فقط)؛ الإنتاج يفشل مغلقاً لحين اعتماد `OD-07`.
 
 ### قاعدة بيانات PostgreSQL مستقلة لكل شريك (`S7`)
