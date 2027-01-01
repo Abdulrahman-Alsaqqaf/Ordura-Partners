@@ -11,6 +11,7 @@ import type {
   PromotionSyncPayload,
   WebhookDeliveryLogEntry,
 } from "../shared/models.ts";
+import { cancel_ms_left, with_cancel_time } from "../shared/cancel_window.ts";
 import { compute_cart_totals } from "../shared/pricing.ts";
 import { is_service_city } from "../shared/service_area.ts";
 import {
@@ -297,6 +298,7 @@ export class PartnerSimulatorStore implements PartnerBffStore {
   private readonly states: Record<PartnerBrandKey, PartnerState>;
   private readonly transport: OutboundDeliveryTransport | null;
   private readonly nowFn: () => Date;
+  private readonly cancelWindowMs: number;
   private readonly maxAutoRetries: number;
   private readonly sleepFn: (ms: number) => Promise<void>;
   private readonly configuredSigners: Readonly<Record<PartnerBrandKey, boolean>>;
@@ -309,6 +311,8 @@ export class PartnerSimulatorStore implements PartnerBffStore {
     readonly nowFn?: () => Date;
     readonly maxAutoRetries?: number;
     readonly sleepFn?: (ms: number) => Promise<void>;
+    /** Holds a new order this long before sending it. Zero sends at once and leaves no time to cancel. */
+    readonly cancelWindowMs?: number;
   }) {
     this.transport = options?.transport ?? null;
     this.mode = options?.mode ?? (this.transport ? "live" : "demo");
@@ -325,6 +329,7 @@ export class PartnerSimulatorStore implements PartnerBffStore {
           : Boolean(this.transport)),
     };
     this.nowFn = options?.nowFn ?? (() => new Date());
+    this.cancelWindowMs = options?.cancelWindowMs ?? 0;
     this.maxAutoRetries = options?.maxAutoRetries ?? 3;
     this.sleepFn = options?.sleepFn ?? (() => Promise.resolve());
     this.states = {
@@ -380,11 +385,18 @@ export class PartnerSimulatorStore implements PartnerBffStore {
     const filtered = options?.customerId
       ? all.filter((o) => o.customerId === options.customerId)
       : all;
-    return filtered.sort((a, b) => b.placedAtIso.localeCompare(a.placedAtIso));
+    return filtered
+      .sort((a, b) => b.placedAtIso.localeCompare(a.placedAtIso))
+      .map((order) => this.with_cancel_time(order));
   }
 
   get_order(brand: PartnerBrandKey, orderRef: string): PartnerOrderRecord | null {
-    return this.states[brand].ordersByRef.get(orderRef) ?? null;
+    const order = this.states[brand].ordersByRef.get(orderRef);
+    return order ? this.with_cancel_time(order) : null;
+  }
+
+  private with_cancel_time(order: PartnerOrderRecord): PartnerOrderRecord {
+    return with_cancel_time(order, this.nowFn().getTime(), this.cancelWindowMs);
   }
 
   get_sync_audit_log(brand: PartnerBrandKey): readonly InboundSyncAuditEntry[] {
@@ -719,6 +731,10 @@ export class PartnerSimulatorStore implements PartnerBffStore {
     state.orderRefByClientRequestId.set(input.clientRequestId, orderRef);
     state.outboxByDeliveryId.set(deliveryId, outboxEntry);
 
+    if (this.cancelWindowMs > 0) {
+      setTimeout(() => void this.send_held_order(outboxEntry), this.cancelWindowMs + 50).unref();
+      return { order: this.with_cancel_time(order), isDuplicateClientRequest: false };
+    }
     const deliveryLog = await this.deliver_outbox_entry(outboxEntry, false);
     const updatedOrder: PartnerOrderRecord = {
       ...order,
@@ -726,6 +742,15 @@ export class PartnerSimulatorStore implements PartnerBffStore {
     };
     state.ordersByRef.set(orderRef, updatedOrder);
     return { order: updatedOrder, isDuplicateClientRequest: false };
+  }
+
+  private async send_held_order(entry: StoredOutboxAttempt): Promise<void> {
+    const state = this.states[entry.brand];
+    // A cancellation in time removes the entry.
+    if (!state.outboxByDeliveryId.has(entry.deliveryId)) return;
+    const deliveryLog = await this.deliver_outbox_entry(entry, false);
+    const order = state.ordersByRef.get(entry.orderRef)!;
+    state.ordersByRef.set(entry.orderRef, { ...order, deliveries: [deliveryLog, ...order.deliveries] });
   }
 
   /**
@@ -755,7 +780,8 @@ export class PartnerSimulatorStore implements PartnerBffStore {
         throw new PartnerStoreError("FORBIDDEN_STATUS_ACTION", 403, "يمكن للعميل إلغاء طلبه فقط.");
       }
     }
-    if (options?.actorCustomerId && current.status !== "NEW" && current.status !== "PENDING_CONFIRMATION") {
+    const isHeld = cancel_ms_left(current.placedAtIso, this.nowFn().getTime(), this.cancelWindowMs) > 0;
+    if (options?.actorCustomerId && (current.status !== "NEW" || !isHeld)) {
       throw new PartnerStoreError("CUSTOMER_CANCELLATION_CLOSED", 409, "انتهت مهلة إلغاء الطلب من التطبيق.");
     }
     if (current.status === "DELIVERED" || current.status === "CANCELLED") {
@@ -781,6 +807,13 @@ export class PartnerSimulatorStore implements PartnerBffStore {
         },
       ],
     };
+
+    if (isHeld && nextStatus === "CANCELLED") {
+      // The restaurant never saw this order, so there is nothing to send.
+      state.outboxByDeliveryId.delete(`dlv-${brand}-${orderRef}-v1`);
+      state.ordersByRef.set(orderRef, updatedBase);
+      return this.with_cancel_time(updatedBase);
+    }
 
     const deliveryId = `dlv-${brand}-${orderRef}-r${nextRevision}-${nextStatus.toLowerCase()}`;
     const payloadObj =

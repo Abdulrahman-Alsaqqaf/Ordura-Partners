@@ -1,9 +1,11 @@
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PARTNER_BRANDS } from "../shared/brands";
 import { SHARED_ORDURA_IDS } from "../shared/seed_catalog";
 import { LocalBrowserPartnerApiClient } from "./api/partner_api_client";
 import { PartnerApp } from "./app";
+import { OrderTracker } from "./components/order_tracker";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -99,6 +101,29 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
     expect(progress).not.toHaveTextContent("جاهز للاستلام");
     expect(screen.queryByText(/IDM-5/)).not.toBeInTheDocument();
     expect(screen.queryByText(/ORDER_UPSERT/)).not.toBeInTheDocument();
+  });
+
+  it("lets the customer cancel for a few seconds after confirming, then closes the cancellation", async () => {
+    const order = (await new LocalBrowserPartnerApiClient().create_order("partner_a", {
+      tenantId: SHARED_ORDURA_IDS.tenantRaydan, branchId: SHARED_ORDURA_IDS.branchSanaaHadda, clientRequestId: "cancel-window",
+      selections: [{ canonicalMenuItemId: SHARED_ORDURA_IDS.itemBurmah, quantity: 1, modifierIds: [] }],
+    })).order;
+    expect(order.cancelMsLeft).toBe(15_000);
+    const onCancelOrder = vi.fn();
+    const show = (cancelMsLeft: number) => (
+      <OrderTracker
+        brand={PARTNER_BRANDS.partner_a} orders={[{ ...order, cancelMsLeft }]} busyOrderRef={null} isOnline
+        onRefreshOrders={() => undefined} onCancelOrder={onCancelOrder}
+      />
+    );
+    const { rerender } = render(show(15_000));
+    expect(screen.getByText(/نرسل طلبك إلى المطعم بعد/)).toHaveTextContent("15");
+    await userEvent.click(screen.getByRole("button", { name: "إلغاء الطلب" }));
+    expect(onCancelOrder).toHaveBeenCalledWith(order.orderRef);
+
+    rerender(show(600));
+    expect(await screen.findByText(/أرسلنا طلبك إلى المطعم/, {}, { timeout: 3_000 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "إلغاء الطلب" })).not.toBeInTheDocument();
   });
 
   it("supports customer registration, saved addresses CRUD, and session persistence per brand", async () => {

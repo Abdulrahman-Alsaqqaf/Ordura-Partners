@@ -21,6 +21,7 @@ import {
   type PromotionSyncPayload,
   type WebhookDeliveryLogEntry,
 } from "../../shared/models";
+import { CUSTOMER_CANCEL_WINDOW_MS, with_cancel_time } from "../../shared/cancel_window";
 import { compute_cart_totals } from "../../shared/pricing";
 import { create_sanaa_showcase } from "./sanaa_demo";
 import { is_service_city } from "../../shared/service_area";
@@ -427,14 +428,20 @@ export class LocalBrowserPartnerApiClient implements PartnerApiClient {
     if (!current) return [];
     return [...state.ordersByRef.values()]
       .filter((o) => o.customerId === current.customerId)
-      .sort((a, b) => b.placedAtIso.localeCompare(a.placedAtIso));
+      .sort((a, b) => b.placedAtIso.localeCompare(a.placedAtIso))
+      .map((o) => this.with_cancel_time(o));
   }
 
   async get_order_by_ref(
     brand: PartnerBrandKey,
     orderRef: string,
   ): Promise<PartnerOrderRecord | null> {
-    return this.states[brand].ordersByRef.get(orderRef) ?? null;
+    const order = this.states[brand].ordersByRef.get(orderRef);
+    return order ? this.with_cancel_time(order) : null;
+  }
+
+  private with_cancel_time(order: PartnerOrderRecord): PartnerOrderRecord {
+    return with_cancel_time(order, this.nowFn().getTime(), CUSTOMER_CANCEL_WINDOW_MS);
   }
 
   async create_order(
@@ -534,7 +541,7 @@ export class LocalBrowserPartnerApiClient implements PartnerApiClient {
 
     state.ordersByRef.set(orderRef, order);
     state.orderRefByClientRequestId.set(input.clientRequestId, orderRef);
-    return { order, isDuplicateClientRequest: false };
+    return { order: this.with_cancel_time(order), isDuplicateClientRequest: false };
   }
 
   async update_order_status(

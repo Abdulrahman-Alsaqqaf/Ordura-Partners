@@ -242,6 +242,8 @@ export interface PartnerOrderRecord {
   readonly lines: readonly OrderLineSnapshot[];
   readonly placedAtIso: string;
   readonly updatedAtIso: string;
+  /** Time left for the customer to cancel. The restaurant gets the order when it reaches zero. */
+  readonly cancelMsLeft?: number;
   readonly statusTimeline: readonly {
     readonly status: CanonicalOrderStatus;
     readonly sourceStatusRaw: string;

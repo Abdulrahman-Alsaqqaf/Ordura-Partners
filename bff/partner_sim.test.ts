@@ -435,7 +435,7 @@ describe("Partner Simulator BFF — ORDURA Contracts, Idempotency & Partner Sync
   it.each(["partner_a", "partner_b"] as const)(
     "restricts customer orders and service operations for %s",
     async (brand) => {
-      const store = with_test_customer_sessions(new PartnerSimulatorStore());
+      const store = with_test_customer_sessions(new PartnerSimulatorStore({ cancelWindowMs: 60_000 }));
       const otherBrand = brand === "partner_a" ? "partner_b" : "partner_a";
       const operatorToken = "operator-" + brand;
       const syncToken = "local-sync-service";

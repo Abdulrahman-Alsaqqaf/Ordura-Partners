@@ -28,6 +28,7 @@ import {
   verify_password,
 } from "./auth_crypto.ts";
 import type { PoolClient } from "pg";
+import { cancel_ms_left, with_cancel_time } from "../shared/cancel_window.ts";
 import { find_same_dish } from "./catalog_match.ts";
 import type { PartnerPgPool } from "./db/pool_factory.ts";
 import {
@@ -262,6 +263,7 @@ export class PgPartnerStore implements PartnerBffStore {
   private readonly nowFn: () => Date;
   private readonly maxAutoRetries: number;
   private readonly sleepFn: (ms: number) => Promise<void>;
+  private readonly cancelWindowMs: number;
 
   constructor(options: {
     readonly pools: Readonly<Record<PartnerBrandKey, PartnerPgPool>>;
@@ -271,6 +273,8 @@ export class PgPartnerStore implements PartnerBffStore {
     readonly nowFn?: () => Date;
     readonly maxAutoRetries?: number;
     readonly sleepFn?: (ms: number) => Promise<void>;
+    /** Holds a new order this long before sending it. Zero sends at once and leaves no time to cancel. */
+    readonly cancelWindowMs?: number;
   }) {
     this.pools = options.pools;
     this.transport = options.transport ?? null;
@@ -280,6 +284,7 @@ export class PgPartnerStore implements PartnerBffStore {
       partner_b: options.configuredSigners?.partner_b ?? Boolean(this.transport),
     };
     this.nowFn = options.nowFn ?? (() => new Date());
+    this.cancelWindowMs = options.cancelWindowMs ?? 0;
     this.maxAutoRetries = options.maxAutoRetries ?? 3;
     this.sleepFn = options.sleepFn ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   }
@@ -312,6 +317,8 @@ export class PgPartnerStore implements PartnerBffStore {
   async close(): Promise<void> {
     this.stopping = true;
     clearInterval(this.timer);
+    // A held order stays in the outbox, and the next start sends it.
+    for (const held of this.held) clearTimeout(held);
     await this.sweep;
     await Promise.all(this.background);
     await Promise.all([this.pools.partner_a.end(), this.pools.partner_b.end()]);
@@ -448,7 +455,8 @@ export class PgPartnerStore implements PartnerBffStore {
       list.push(map_delivery_row(row));
       dlvByRef.set(ref, list);
     }
-    return ordersRes.rows.map((row) => map_order_row(row, dlvByRef.get(String(row.order_ref)) ?? []));
+    return ordersRes.rows.map((row) =>
+      this.with_cancel_time(map_order_row(row, dlvByRef.get(String(row.order_ref)) ?? [])));
   }
 
   async get_order(brand: PartnerBrandKey, orderRef: string): Promise<PartnerOrderRecord | null> {
@@ -465,7 +473,15 @@ export class PgPartnerStore implements PartnerBffStore {
       `SELECT * FROM partner_webhook_deliveries WHERE order_ref = $1 ORDER BY id ASC`,
       [orderRef],
     );
-    return map_order_row(row, dlvRes.rows.map(map_delivery_row));
+    return this.with_cancel_time(map_order_row(row, dlvRes.rows.map(map_delivery_row)));
+  }
+
+  private with_cancel_time(order: PartnerOrderRecord): PartnerOrderRecord {
+    return with_cancel_time(order, this.nowFn().getTime(), this.cancelWindowMs);
+  }
+
+  private is_held(placedAtIso: unknown): boolean {
+    return cancel_ms_left(String(placedAtIso), this.nowFn().getTime(), this.cancelWindowMs) > 0;
   }
 
   async get_sync_audit_log(brand: PartnerBrandKey): Promise<readonly InboundSyncAuditEntry[]> {
@@ -1613,6 +1629,10 @@ export class PgPartnerStore implements PartnerBffStore {
     }
 
     // Deliver webhook to ORDURA strictly OUTSIDE the DB transaction!
+    if (this.cancelWindowMs > 0) {
+      this.dispatch_after_window(outboxRow);
+      return { order: this.with_cancel_time(order), isDuplicateClientRequest: false };
+    }
     const deliveryLog = await this.dispatch(outboxRow);
     const updated = await this.get_order(brand, order.orderRef);
     return {
@@ -1706,6 +1726,17 @@ export class PgPartnerStore implements PartnerBffStore {
     return { updatedBase, outboxRow };
   }
 
+  private dispatch_after_window(entry: OutboxRow): void {
+    const timer = setTimeout(() => {
+      this.held.delete(timer);
+      const task = this.dispatch(entry)
+        .then(() => undefined, () => console.error("Partner delivery deferred", entry.brand_key))
+        .finally(() => this.background.delete(task));
+      this.background.add(task);
+    }, this.cancelWindowMs + 50);
+    this.held.add(timer);
+  }
+
   /** Sends after the reply. The outbox row is already saved, so the sweep covers any failure. */
   private dispatch_later(entry: OutboxRow): void {
     const task = this.dispatch(entry, { background: true })
@@ -1728,6 +1759,7 @@ export class PgPartnerStore implements PartnerBffStore {
     const client = await pool.connect();
     let updatedBase: PartnerOrderRecord;
     let outboxRow: OutboxRow;
+    let isUnsent = false;
 
     try {
       await client.query("BEGIN");
@@ -1757,7 +1789,8 @@ export class PgPartnerStore implements PartnerBffStore {
       }
 
       const currentStatus = String(curRow.status) as CanonicalOrderStatus;
-      if (options?.actorCustomerId && currentStatus !== "NEW" && currentStatus !== "PENDING_CONFIRMATION") {
+      isUnsent = this.is_held(curRow.placed_at_iso);
+      if (options?.actorCustomerId && (currentStatus !== "NEW" || !isUnsent)) {
         throw new PartnerStoreError("CUSTOMER_CANCELLATION_CLOSED", 409, "انتهت مهلة إلغاء الطلب من التطبيق.");
       }
       if (currentStatus === "DELIVERED" || currentStatus === "CANCELLED") {
@@ -1780,6 +1813,11 @@ export class PgPartnerStore implements PartnerBffStore {
       }
 
       ({ updatedBase, outboxRow } = await this.write_status_change(client, brand, curRow, nextStatus, options));
+      isUnsent &&= nextStatus === "CANCELLED";
+      if (isUnsent) {
+        // The restaurant never saw this order, so there is nothing to send.
+        await client.query(`DELETE FROM partner_webhook_outbox WHERE brand_key = $1 AND order_ref = $2`, [brand, orderRef]);
+      }
       await client.query("COMMIT");
     } catch (err) {
       await client.query("ROLLBACK").catch(() => undefined);
@@ -1788,7 +1826,7 @@ export class PgPartnerStore implements PartnerBffStore {
       client.release();
     }
 
-    await this.dispatch(outboxRow);
+    if (!isUnsent) await this.dispatch(outboxRow);
     const finalOrder = await this.get_order(brand, orderRef);
     return finalOrder ?? updatedBase;
   }
@@ -1897,10 +1935,11 @@ export class PgPartnerStore implements PartnerBffStore {
       await db.query("BEGIN");
       const key = [entry.brand_key, entry.order_ref];
       const locked = await db.query(
-        `SELECT order_ref FROM partner_orders WHERE brand_key=$1 AND order_ref=$2
+        `SELECT placed_at_iso FROM partner_orders WHERE brand_key=$1 AND order_ref=$2
          FOR UPDATE SKIP LOCKED`, key,
       );
-      if (!locked.rowCount) {
+      // The lock also settles a cancellation that arrives in the last moment.
+      if (!locked.rowCount || (entry.event_kind === "ORDER_UPSERT" && this.is_held(locked.rows[0].placed_at_iso))) {
         await db.query("ROLLBACK");
         return null;
       }
@@ -1967,6 +2006,7 @@ export class PgPartnerStore implements PartnerBffStore {
   private sweep?: Promise<void>;
   private stopping = false;
   private readonly background = new Set<Promise<void>>();
+  private readonly held = new Set<ReturnType<typeof setTimeout>>();
 
   start_recovery(): void {
     if (this.timer || this.mode !== "live" || !this.transport || this.stopping) return;

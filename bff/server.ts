@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { is_partner_brand_key, PARTNER_BRANDS, type PartnerBrandKey } from "../shared/brands.ts";
 import { CANONICAL_STATUS_SEQUENCE, type CanonicalOrderStatus } from "../shared/models.ts";
+import { CUSTOMER_CANCEL_WINDOW_MS } from "../shared/cancel_window.ts";
 import { get_service_restaurants } from "../shared/service_area.ts";
 import type {
   CatalogSyncPayload,
@@ -918,6 +919,7 @@ function build_default_store_from_env(): {
         transport,
         mode,
         configuredSigners,
+        cancelWindowMs: CUSTOMER_CANCEL_WINDOW_MS,
       }),
       pools,
     };
@@ -934,6 +936,7 @@ function build_default_store_from_env(): {
       mode,
       configuredSigners,
       storeIdOverrides: build_store_id_overrides(),
+      cancelWindowMs: CUSTOMER_CANCEL_WINDOW_MS,
     }),
     pools,
   };
