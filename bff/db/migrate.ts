@@ -137,7 +137,16 @@ export async function migrate_and_seed_partner_db(
                name_ar, description_ar, category_ar, image_url, is_popular,
                base_price_minor, channel_price_minor,
                is_published, is_available, branch_ids_json, modifiers_json, sync_version
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16::jsonb,$17)
+             ) SELECT $1::text,$2::text,$3::text,$4::text,$5::text,$6::text,$7::text,$8::text,$9::text,$10::boolean,
+                      $11::bigint,$12::bigint,$13::boolean,$14::boolean,$15::jsonb,$16::jsonb,$17::int
+             -- ORDURA may have linked this sample dish under its own ID since the last start.
+             WHERE NOT EXISTS (
+               SELECT 1 FROM partner_catalog_items linked
+               WHERE linked.brand_key = $1 AND linked.tenant_id = $2
+                 AND linked.canonical_menu_item_id <> $3
+                 AND linked.external_item_id IS NOT DISTINCT FROM $5
+                 AND ($5::text IS NOT NULL OR linked.name_ar = $6)
+             )
              ON CONFLICT (brand_key, tenant_id, canonical_menu_item_id) DO UPDATE SET
                image_url = COALESCE(partner_catalog_items.image_url, EXCLUDED.image_url),
                is_popular = (partner_catalog_items.is_popular OR EXCLUDED.is_popular)`,

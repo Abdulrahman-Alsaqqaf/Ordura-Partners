@@ -45,6 +45,9 @@ describe.skipIf(!hasPg)("S7 Independent Partner PostgreSQL Store, Auth, Isolatio
   });
   it.skipIf(!isolated).each(["partner_a", "partner_b"] as const)("recovers %s in revision order across restart and concurrent scans", async brand => {
     const pools = { partner_a: poolA, partner_b: poolB };
+    // Unsent events of other tests, or of an earlier run, would be scanned as well.
+    await pools[brand].query("DELETE FROM partner_webhook_deliveries");
+    await pools[brand].query("DELETE FROM partner_webhook_outbox");
     const calls: string[] = [];
     let status = 503;
     const restart = () => new PgPartnerStore({

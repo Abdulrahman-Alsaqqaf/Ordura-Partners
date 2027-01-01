@@ -28,7 +28,8 @@ import {
 } from "./ordura_payload_builders.ts";
 import type { WebhookSigner } from "./ordura_signer.ts";
 
-import { PartnerStoreError, type CreateOrderInput, type PartnerBffStore, type PartnerStatusSummary } from "./partner_store_types.ts";
+import { find_same_dish } from "./catalog_match.ts";
+import { PartnerStoreError, replay_outcome, type CreateOrderInput, type PartnerBffStore, type PartnerStatusSummary } from "./partner_store_types.ts";
 
 export type PartnerBffMode = "live" | "demo";
 
@@ -82,7 +83,8 @@ interface PartnerState {
   readonly ordersByRef: Map<string, PartnerOrderRecord>;
   readonly orderRefByClientRequestId: Map<string, string>;
   readonly outboxByDeliveryId: Map<string, StoredOutboxAttempt>;
-  readonly appliedSyncKeys: Set<string>;
+  /** Answer given to each idempotency key, so that a repeated request hears the truth again. */
+  readonly syncOutcomes: Map<string, InboundSyncAuditEntry["outcome"]>;
   readonly syncAuditLog: InboundSyncAuditEntry[];
   readonly entitySyncVersions: Map<string, number>;
   orderSeq: number;
@@ -351,7 +353,7 @@ export class PartnerSimulatorStore implements PartnerBffStore {
       ordersByRef: new Map(),
       orderRefByClientRequestId: new Map(),
       outboxByDeliveryId: new Map(),
-      appliedSyncKeys: new Set(),
+      syncOutcomes: new Map(),
       syncAuditLog: [],
       entitySyncVersions: new Map(),
       orderSeq: 1000,
@@ -430,7 +432,9 @@ export class PartnerSimulatorStore implements PartnerBffStore {
     const state = this.states[brand];
     const nowIso = this.nowFn().toISOString();
 
-    if (state.appliedSyncKeys.has(payload.idempotencyKey)) {
+    const earlier = state.syncOutcomes.get(payload.idempotencyKey);
+    if (earlier) {
+      const outcome = replay_outcome(earlier);
       const entry: InboundSyncAuditEntry = {
         idempotencyKey: payload.idempotencyKey,
         receivedAtIso: nowIso,
@@ -438,14 +442,15 @@ export class PartnerSimulatorStore implements PartnerBffStore {
         entityType: "CATALOG_ITEM",
         entityId: payload.tenantId,
         syncVersion: payload.syncVersion,
-        outcome: "DUPLICATE_IGNORED",
+        outcome,
         summaryAr: `تجاهل مزامنة كتالوج مكررة (${payload.idempotencyKey})`,
       };
       state.syncAuditLog.unshift(entry);
-      return { outcome: "DUPLICATE_IGNORED", appliedCount: 0 };
+      return { outcome, appliedCount: 0 };
     }
 
-    const existingList = [...(state.catalogByTenant[payload.tenantId] ?? [])];
+    let existingList = [...(state.catalogByTenant[payload.tenantId] ?? [])];
+    const idsInRequest = new Set(payload.items.map((i) => i.canonicalMenuItemId));
     let appliedCount = 0;
 
     for (const incoming of payload.items) {
@@ -466,10 +471,24 @@ export class PartnerSimulatorStore implements PartnerBffStore {
         continue;
       }
 
+      const sameDish = find_same_dish(existingList, incoming, idsInRequest);
+      const known = existingList.find((i) => i.canonicalMenuItemId === incoming.canonicalMenuItemId)
+        ?? existingList.find((i) => sameDish.includes(i.canonicalMenuItemId));
+      if (sameDish.length > 0) {
+        existingList = existingList.filter((i) => !sameDish.includes(i.canonicalMenuItemId));
+        state.promotionsByTenant[payload.tenantId] = (state.promotionsByTenant[payload.tenantId] ?? []).map((p) => ({
+          ...p,
+          targetItemIds: [...new Set(p.targetItemIds.map((id) => (sameDish.includes(id) ? incoming.canonicalMenuItemId : id)))],
+        }));
+      }
       const idx = existingList.findIndex(
         (i) => i.canonicalMenuItemId === incoming.canonicalMenuItemId,
       );
-      const updatedItem: PartnerCatalogItem = { ...incoming, syncVersion: incomingVersion };
+      const updatedItem: PartnerCatalogItem = {
+        ...(known && { imageUrl: known.imageUrl, isPopular: known.isPopular }),
+        ...incoming,
+        syncVersion: incomingVersion,
+      };
       if (idx >= 0) {
         existingList[idx] = updatedItem;
       } else {
@@ -480,10 +499,10 @@ export class PartnerSimulatorStore implements PartnerBffStore {
     }
 
     state.catalogByTenant[payload.tenantId] = existingList;
-    state.appliedSyncKeys.add(payload.idempotencyKey);
 
     const outcome: InboundSyncAuditEntry["outcome"] =
       appliedCount > 0 ? "APPLIED" : "STALE_VERSION_IGNORED";
+    state.syncOutcomes.set(payload.idempotencyKey, outcome);
     state.syncAuditLog.unshift({
       idempotencyKey: payload.idempotencyKey,
       receivedAtIso: nowIso,
@@ -512,7 +531,9 @@ export class PartnerSimulatorStore implements PartnerBffStore {
     const state = this.states[brand];
     const nowIso = this.nowFn().toISOString();
 
-    if (state.appliedSyncKeys.has(payload.idempotencyKey)) {
+    const earlier = state.syncOutcomes.get(payload.idempotencyKey);
+    if (earlier) {
+      const outcome = replay_outcome(earlier);
       state.syncAuditLog.unshift({
         idempotencyKey: payload.idempotencyKey,
         receivedAtIso: nowIso,
@@ -520,10 +541,10 @@ export class PartnerSimulatorStore implements PartnerBffStore {
         entityType: payload.action === "EXPIRE" ? "PROMOTION_EXPIRE" : "PROMOTION",
         entityId: payload.promotion.promotionId,
         syncVersion: payload.syncVersion,
-        outcome: "DUPLICATE_IGNORED",
+        outcome,
         summaryAr: `تجاهل مزامنة عرض مكررة (${payload.promotion.nameAr})`,
       });
-      return { outcome: "DUPLICATE_IGNORED" };
+      return { outcome };
     }
 
     const entityKey = `promo:${payload.tenantId}:${payload.promotion.promotionId}`;
@@ -540,6 +561,7 @@ export class PartnerSimulatorStore implements PartnerBffStore {
         outcome: "STALE_VERSION_IGNORED",
         summaryAr: `تجاهل نسخة عرض قديمة (${incomingVersion} < ${prevVersion})`,
       });
+      state.syncOutcomes.set(payload.idempotencyKey, "STALE_VERSION_IGNORED");
       return { outcome: "STALE_VERSION_IGNORED" };
     }
 
@@ -559,7 +581,7 @@ export class PartnerSimulatorStore implements PartnerBffStore {
 
     state.promotionsByTenant[payload.tenantId] = promos;
     state.entitySyncVersions.set(entityKey, incomingVersion);
-    state.appliedSyncKeys.add(payload.idempotencyKey);
+    state.syncOutcomes.set(payload.idempotencyKey, "APPLIED");
 
     state.syncAuditLog.unshift({
       idempotencyKey: payload.idempotencyKey,

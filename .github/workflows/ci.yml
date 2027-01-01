@@ -17,6 +17,17 @@ jobs:
     name: Typecheck, Tests & Dual-Brand Builds
     runs-on: ubuntu-latest
 
+    # Disposable databases, so that the PostgreSQL store tests run instead of being skipped.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -34,7 +45,21 @@ jobs:
       - name: TypeScript typecheck
         run: npm run typecheck
 
+      - name: Create the two isolated partner databases
+        env:
+          PGPASSWORD: ci-only
+        run: |
+          for brand in partner_a partner_b; do
+            psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 \
+              -c "CREATE ROLE ${brand}_app LOGIN PASSWORD 'ci-only'" \
+              -c "CREATE DATABASE ${brand}_isolated OWNER ${brand}_app" \
+              -c "REVOKE CONNECT ON DATABASE ${brand}_isolated FROM PUBLIC"
+          done
+
       - name: Run Vitest tests
+        env:
+          PARTNER_A_DATABASE_URL: postgresql://partner_a_app:ci-only@127.0.0.1:5432/partner_a_isolated
+          PARTNER_B_DATABASE_URL: postgresql://partner_b_app:ci-only@127.0.0.1:5432/partner_b_isolated
         run: npm test
 
       - name: Build Partner A (Wasli Demo)
