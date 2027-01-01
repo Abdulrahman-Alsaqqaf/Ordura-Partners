@@ -652,7 +652,7 @@ export function PartnerApp({ client: injectedClient, initialBrand }: PartnerAppP
         kind: "info",
         text: result.isDuplicateClientRequest
           ? `تم التحقق من طلبك السابق ${result.order.orderRef} دون إنشاء طلب مكرر.`
-          : `تم تأكيد طلبك رقم ${result.order.orderRef} وإرساله إلى ${activeRestaurant.nameAr}.`,
+          : `تم تأكيد طلبك رقم ${result.order.orderRef}. يمكنك إلغاؤه قبل أن نرسله إلى ${activeRestaurant.nameAr}.`,
       });
     } catch (err) {
       setFeedback({

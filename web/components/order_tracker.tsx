@@ -1,7 +1,8 @@
+import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, RefreshCw, Truck, XCircle } from "lucide-react";
 import type { PartnerBrandConfig } from "../../shared/brands";
+import { CUSTOMER_CANCEL_WINDOW_MS } from "../../shared/cancel_window";
 import {
-
   type CanonicalOrderStatus,
   type PartnerOrderRecord,
 } from "../../shared/models";
@@ -44,6 +45,71 @@ function format_order_time(iso: string): string {
   }
 }
 
+/** Counts down the time left to cancel. Each answer from the server corrects it. */
+function CancelWindow({
+  order,
+  isBusy,
+  isOnline,
+  onCancel,
+}: {
+  readonly order: PartnerOrderRecord;
+  readonly isBusy: boolean;
+  readonly isOnline: boolean;
+  readonly onCancel: () => void;
+}) {
+  const [msLeft, setMsLeft] = useState(order.cancelMsLeft ?? 0);
+  useEffect(() => {
+    const endsAt = performance.now() + (order.cancelMsLeft ?? 0);
+    const tick = () => setMsLeft(Math.max(0, endsAt - performance.now()));
+    tick();
+    const timer = window.setInterval(() => {
+      tick();
+      if (performance.now() >= endsAt) window.clearInterval(timer);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [order]);
+
+  if (msLeft <= 0) {
+    return (
+      <p className="m-0 text-xs" style={{ color: "var(--p-text-secondary)" }}>
+        أرسلنا طلبك إلى المطعم، ولا يمكن إلغاؤه الآن.
+      </p>
+    );
+  }
+  const seconds = Math.ceil(msLeft / 1000);
+  return (
+    <div
+      data-testid={`cancel-window-${order.orderRef}`}
+      className="space-y-2.5 rounded-2xl border p-3"
+      style={{ borderColor: "var(--p-border)" }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <p className="m-0 text-sm font-bold">
+          نرسل طلبك إلى المطعم بعد <span className="inline-block min-w-5 text-center tabular-nums">{seconds}</span> ث
+        </p>
+        <button
+          type="button"
+          disabled={isBusy || !isOnline}
+          onClick={onCancel}
+          className="ms-auto inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+        >
+          <XCircle className="h-4 w-4" aria-hidden="true" />
+          <span>إلغاء الطلب</span>
+        </button>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: "var(--p-surface-subtle)" }} aria-hidden="true">
+        <div
+          className="h-full rounded-full transition-[width] duration-300 ease-linear motion-reduce:transition-none"
+          style={{
+            width: `${Math.min(100, (msLeft / CUSTOMER_CANCEL_WINDOW_MS) * 100)}%`,
+            backgroundColor: "var(--p-primary)",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function OrderTracker({
   brand,
   orders,
@@ -83,9 +149,6 @@ export function OrderTracker({
       ) : (
         orders.map((order) => {
           const isBusy = busyOrderRef === order.orderRef;
-          const canCancel =
-            isOnline &&
-            (order.status === "NEW" || order.status === "PENDING_CONFIRMATION");
           const stage = customerStage(order.status);
           const currentLabel = CANONICAL_AR_LABELS[stage];
 
@@ -145,6 +208,15 @@ export function OrderTracker({
                 <div className="rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
                   <strong>سبب الإلغاء:</strong> {order.orduraRejectReason}
                 </div>
+              )}
+
+              {order.status === "NEW" && (
+                <CancelWindow
+                  order={order}
+                  isBusy={isBusy}
+                  isOnline={isOnline}
+                  onCancel={() => onCancelOrder(order.orderRef)}
+                />
               )}
 
               {order.status !== "CANCELLED" && (
@@ -213,20 +285,6 @@ export function OrderTracker({
                   </div>
                 ))}
               </div>
-
-              {canCancel && (
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => onCancelOrder(order.orderRef)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
-                  >
-                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>إلغاء الطلب</span>
-                  </button>
-                </div>
-              )}
             </article>
           );
         })
