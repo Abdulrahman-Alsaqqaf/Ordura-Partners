@@ -1,6 +1,6 @@
 # Ordura-Partners — External Delivery Partner Apps (`Partner A` & `Partner B`)
 
-مستودع مستقل يضم تطبيقَي محاكاة شركات التوصيل لمنصة **ORDURA** (**Partner A — «وصّلي التجريبي»** و**Partner B — «سفرة عدن التجريبي»**) بقاعدة برمجية مشتركة واحدة (`Single Codebase`) وإعدادات وهوية وشعارات وألوان وعناوين `API` مفصولة لكل شريك، مع ربط فعلي عبر عقود **ORDURA HTTP API `v2.3.0`** (صفر اتصال مباشر بقاعدة البيانات).
+مستودع مستقل يضم تطبيقَي محاكاة شركات التوصيل لمنصة **ORDURA** (**Partner A — «وصّلي التجريبي»** و**Partner B — «لقمة التجريبي»**) بقاعدة برمجية مشتركة واحدة (`Single Codebase`) وإعدادات وهوية وشعارات وألوان وعناوين `API` مفصولة لكل شريك، مع ربط فعلي عبر عقود **ORDURA HTTP API `v2.4.0`** (صفر اتصال مباشر بقاعدة البيانات).
 
 > [!NOTE]
 > **إخلاء مسؤولية واضح:** التطبيقان مخصّصان لمحاكاة واختبار التكامل ثنائي الاتجاه مع منصة ORDURA عبر **HTTP APIs فقط**، ولا يمثلان شركتَي توصيل تجاريتين قائمتين أو عقد API رسمياً مع أي طرف خارجي.
@@ -13,9 +13,10 @@
 Ordura-Partners/
 ├── partners/
 │   ├── partner_a/               # config.ts · theme.css · logo.svg (وصّلي التجريبي)
-│   ├── partner_b/               # config.ts · theme.css · logo.svg (سفرة عدن التجريبي)
+│   ├── partner_b/               # config.ts · theme.css · logo.svg (لقمة التجريبي)
 │   └── partner_configs.test.ts  # اختبارات فصل الهوية وروابط API لكل شريك
-├── shared/                      # brands.ts · models.ts · pricing.ts · seed_catalog.ts
+├── contracts/ordura/            # نسخة عقود التبادل، مطابقة لنسخة مستودع ORDURA
+├── shared/                      # brands.ts · models.ts · pricing.ts · cancel_window.ts · seed_catalog.ts
 ├── bff/                         # خادم Node.js 24 أصلي (بدون loaders خارجية)
 │   ├── db/
 │   │   ├── schema.sql           # مخطط PostgreSQL مستقل لكل شريك (14 جدولاً + تسلسل الطلبات)
@@ -25,11 +26,14 @@ Ordura-Partners/
 │   ├── partner_store_types.ts   # واجهة PartnerBffStore وأخطاء HTTP المنظمة
 │   ├── pg_partner_store.ts      # مخزن PostgreSQL الدائم (عزل فيزيائي + Idempotency + Outbox)
 │   ├── ordura_payload_builders.ts
-│   ├── ordura_signer.ts         # توقيع ORDURA-DEV-AUTH-v1 خادمياً فقط
+│   ├── ordura_signer.ts         # التوقيع خادمياً فقط: ORDURA-WEBHOOK-v1 للإنتاج وORDURA-DEV-AUTH-v1 للتطوير
 │   ├── partner_sim_store.ts     # وضع الذاكرة الاختياري للعرض السريع والاختبارات
 │   ├── server.ts                # /api/sim/* + حسابات العملاء + CORS allowlist + fail-closed /sync/*
 │   ├── pg_partner.test.ts       # اختبارات PostgreSQL الحقيقية والعزل وإعادة التشغيل
 │   ├── partner_sim.test.ts
+│   ├── s2_partner_sync.test.ts  # عقد المزامنة الواردة من ORDURA
+│   ├── sync_reliability.test.ts # التكرار والترتيب ومطابقة الأصناف
+│   ├── cancel_window.test.ts    # مهلة الإلغاء (15 ثانية)
 │   └── partner_integration.test.ts # اختبارات التكامل الكامل (نجاح/فشل/تكرار/عزل/Node 24)
 ├── web/                         # React + TypeScript + Vite RTL المشتركة
 │   ├── api/partner_api_client.ts
@@ -51,11 +55,12 @@ Ordura-Partners/
 
 تستخدم عمليات تغيير الحالة وإعادة إرسالها من جهة الشريك اعتماد تشغيل خادمياً خاصاً بالعلامة عبر X-Partner-Operations-Token. اضبط PARTNER_A_OPERATIONS_TOKEN وPARTNER_B_OPERATIONS_TOKEN بسرّين مختلفين فقط إن احتجت هذه العمليات. تستمر ORDURA في إرسال مزامنتها عبر اعتماد الخدمة الحالي المستقل.
 
-## 2. التكامل الفعلي مع ORDURA Backend (`API Contract v2.3.0`)
+## 2. التكامل الفعلي مع ORDURA Backend (`API Contract v2.4.0`)
 
 ### المسارات الفعلية المعتمدة والمرتبطة (دون اختراع أي endpoint جديد)
 1. **`POST /api/v1/ingest/mock_partner_a`** و**`POST /api/v1/ingest/mock_partner_b`**
-   - توقيع **`ORDURA-DEV-AUTH-v1`** (HMAC-SHA256 ببادئة طول بايتية مطابقة حرفياً لـ `backend/app/services/intake_service.py`).
+   - في الإنتاج: توقيع **`ORDURA-WEBHOOK-v1`** (`OD-07`) بمفتاح مستقل لكل مطعم وشركة.
+   - محلياً: توقيع **`ORDURA-DEV-AUTH-v1`** (HMAC-SHA256 ببادئة طول بايتية مطابقة حرفياً لـ `backend/app/services/intake_service.py`).
    - يمرّر Partner A حمولة متداخلة بتوقيت `UTC` مع `revision_seq` في `ORDER_UPSERT` و`STATUS_CHANGE`.
    - يمرّر Partner B حمولة مسطّحة بتوقيت `Asia/Aden` (`UTC+03:00` مطابق لإزاحة `Asia/Riyadh` في `ordura_dev`) مع `notice_id` اختياري.
    - حماية `IDM-5`: ثبات `X-Ordura-Delivery-Id` ونفس بايتات الحمولة عند إعادة المحاولة الآمنة (`429`/`503`).
@@ -63,11 +68,19 @@ Ordura-Partners/
    - طلب `GET` موقّع بجسم فارغ `b""` يقرأ الحقول الثمانية المعتمدة (`ReceiptResponse`) مع عزل `Cross-Tenant` و`Cross-Integration` (`404`).
    - متاح عبر `POST /api/sim/:brand/orders/:orderRef/receipts/refresh` وزر **«تحديث الإيصالات من ORDURA»** في الواجهة.
 
-### النواقص الموثّقة في عقد ORDURA `v2.3.0` (لا توجد Endpoints لها حالياً)
-1. **قراءة الكتالوج والأسعار والتوفر للشركاء:** مسارات `/api/v1/catalog/*` تتطلب `Bearer JWT` لمستخدم مطعم ولا تتضمن `base_price` أو `description` أو `is_available` أو `promotions`.
-2. **قراءة حالة الطلب القانونية للشركاء:** مسارات `/api/v1/orders/*` تتطلب `Bearer JWT` لمستخدم مطعم؛ المتاح للشريك هو إيصال الاستيعاب `derived_state` فقط عبر `/api/v1/ingest/events/{raw_event_id}`.
-3. **المزامنة الصادرة (`ORDURA → Partner`):** منفَّذة محلياً على فرع التطوير في ORDURA (`S6`, `ADR-007`, `Migration 012`) ومتصلة مباشرةً بمسارات `/api/sim/:brand/sync/{catalog|promotions|reconcile}` المحمية بـ `X-Partner-Sync-Token` مع حفظ دائم ومنع التكرار ورفض النسخ الأقدم (`STALE_VERSION_IGNORED`)، ويتكرر الرد نفسه إذا أعيد إرسال طلب مرفوض. الصنف الموجود في التطبيق يُعرَف برقمه في التطبيق، وبالاسم المطابق فقط إذا لم يكن لأي من الطرفين رقم، فلا تُضاف نسخة ثانية عند الربط. حالة الطلب القادمة من ORDURA لا تعود إلى خطوة سابقة، ويُبلَّغ ORDURA بالحالة الجديدة عبر صندوق الإرسال، والطلب غير الموجود جوابه `404`.
-4. **بروتوكول التوقيع الإنتاجي (`OD-07`):** المتاح حالياً `ORDURA-DEV-AUTH-v1` (بيئتا `development` و`testing` فقط)؛ الإنتاج يفشل مغلقاً لحين اعتماد `OD-07`.
+### المزامنة الواردة من ORDURA
+
+ترسل ORDURA الأصناف والأسعار والتوفر والعروض وحالات الطلب إلى `/api/sim/:brand/sync/{catalog|promotions|order-status|reconcile}`. المسارات محمية بـ `X-Partner-Sync-Token`.
+
+- التكرار لا يغيّر شيئاً، والنسخة الأقدم تُرفض بـ `STALE_VERSION_IGNORED`، والطلب المرفوض يتكرر رده نفسه عند إعادة إرساله.
+- الصنف يُعرَف برقمه في التطبيق، وبالاسم المطابق فقط إذا لم يكن لأي من الطرفين رقم، فلا تُضاف نسخة ثانية عند الربط.
+- حالة الطلب لا تعود إلى خطوة سابقة، ويُبلَّغ ORDURA بالحالة الجديدة عبر صندوق الإرسال. الطلب غير الموجود جوابه `404`.
+
+لا يقرأ التطبيقان كتالوج ORDURA أو طلباتها مباشرة، لأن تلك المسارات تتطلب حساب مستخدم مطعم.
+
+### توقيع الإنتاج (`OD-07`)
+
+يُفعّل بـ `PARTNER_WEBHOOK_AUTH_PROTOCOL=od07`، ويتطلب وضع `live` وعنوان HTTPS. الإعدادات في [DEPLOYMENT.md](./DEPLOYMENT.md). ترفض ORDURA توقيع التطوير في الإنتاج.
 
 ### قاعدة بيانات PostgreSQL مستقلة لكل شريك (`S7`)
 - **`partner_a_db`** عبر `PARTNER_A_DATABASE_URL` بدور غير متميز (`partner_a_app` دون صلاحية `CONNECT` على `partner_b_db`).
@@ -128,6 +141,8 @@ npm run typecheck
 npm test
 npm run build:all             # يُنتج dist/partner_a وdist/partner_b
 ```
+
+اختبارات قاعدة البيانات تُتخطى دون `PARTNER_A_DATABASE_URL` و`PARTNER_B_DATABASE_URL`، وتعمل كلها في CI على قاعدتين مؤقتتين. نتائج المنصة والتطبيقين معاً في [سجل الأدلة النهائية](https://github.com/Abdulrahman-Alsaqqaf/Ordura/blob/main/docs/project/final_evidence.md).
 
 ## استئناف إرسال الطلبات بعد الانقطاع
 

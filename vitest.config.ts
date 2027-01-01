@@ -9,6 +9,6 @@ export default defineConfig({
     // With a database, files take turns: a recovery scan reads the unsent events of every test.
     fileParallelism: !process.env.PARTNER_A_DATABASE_URL,
     setupFiles: ["./web/test_setup.ts"],
-    include: ["partners/**/*.test.ts", "shared/**/*.test.ts", "bff/**/*.test.ts", "web/**/*.test.tsx"],
+    include: ["partners/**/*.test.ts", "shared/**/*.test.ts", "bff/**/*.test.ts", "web/**/*.test.{ts,tsx}"],
   },
 });
