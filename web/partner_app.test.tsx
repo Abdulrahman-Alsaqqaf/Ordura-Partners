@@ -104,10 +104,13 @@ describe("Wassily & Luqmah Customer PWA — Clean UX, Persistent Cart, Addresses
   });
 
   it("lets the customer cancel for a few seconds after confirming, then closes the cancellation", async () => {
+    // The time left is measured from the clock, so hold it still while the order is created.
+    vi.useFakeTimers({ toFake: ["Date"] });
     const order = (await new LocalBrowserPartnerApiClient().create_order("partner_a", {
       tenantId: SHARED_ORDURA_IDS.tenantRaydan, branchId: SHARED_ORDURA_IDS.branchSanaaHadda, clientRequestId: "cancel-window",
       selections: [{ canonicalMenuItemId: SHARED_ORDURA_IDS.itemBurmah, quantity: 1, modifierIds: [] }],
     })).order;
+    vi.useRealTimers();
     expect(order.cancelMsLeft).toBe(15_000);
     const onCancelOrder = vi.fn();
     const show = (cancelMsLeft: number) => (
